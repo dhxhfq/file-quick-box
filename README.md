@@ -1,5 +1,11 @@
 # FileQuickBox
 
+<div align="center">
+
+![FileQuickBox 图标](assets/icon.png)
+
+</div>
+
 > 桌面端轻量文件快捷工具：启动弹出小窗口，选择文件即可一键压缩 / 解压 ZIP、图片与 PDF 互转，本地离线处理，界面不卡顿。
 >
 > 本项目用于练习 Vibe Coding 完整开发流程：需求拆解 → 技术选型 → 核心模块 → 界面集成 → 测试 → 打包 → 开源发布。
