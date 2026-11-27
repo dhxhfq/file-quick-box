@@ -53,7 +53,9 @@
 
 > 运行程序后截图，替换 `assets/screenshot.png` 即可显示在这里。
 
+<!-- 待真机截图放入 assets/screenshot.png 后，取消下一行注释：
 ![界面预览](assets/screenshot.png)
+-->
 
 ## 🛠 技术栈
 
