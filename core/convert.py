@@ -24,8 +24,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Optional
 
-import pymupdf
-from PIL import Image
+# 说明：pymupdf / Pillow 属于转换期才用到的重依赖，这里不在模块顶部导入，
+# 改为在首次进入对应转换函数时由 _import_pymupdf() / _import_pil() 惰性加载，
+# 以缩短程序启动时的模块加载时间。
 
 # 进度回调签名：(已处理数量, 总数量, 当前处理项名称)
 ProgressCallback = Callable[[int, int, str], None]
@@ -72,6 +73,24 @@ class ConvertError(Exception):
     """转换过程中可预期的业务错误，message 为可直接展示给用户的中文提示。"""
 
 
+def _import_pymupdf():
+    """延迟导入 PyMuPDF，缺失时抛可直接展示的业务错误。"""
+    try:
+        import pymupdf  # type: ignore
+    except ModuleNotFoundError as exc:
+        raise ConvertError("缺少 PDF 处理依赖（PyMuPDF），请重新安装运行环境。") from exc
+    return pymupdf
+
+
+def _import_pil():
+    """延迟导入 Pillow，缺失时抛可直接展示的业务错误。"""
+    try:
+        from PIL import Image  # type: ignore
+    except ModuleNotFoundError as exc:
+        raise ConvertError("缺少图像处理依赖（Pillow），请重新安装运行环境。") from exc
+    return Image
+
+
 def _unique_path(target: Path) -> Path:
     """若目标路径已存在，自动追加 ``(1)``、``(2)`` … 后缀，避免覆盖已有文件。"""
     if not target.exists():
@@ -95,6 +114,7 @@ def is_pdf(path: str) -> bool:
     p = Path(path)
     if not p.is_file() or p.suffix.lower() != ".pdf":
         return False
+    pymupdf = _import_pymupdf()
     try:
         doc = pymupdf.open(p)
         doc.close()
@@ -142,6 +162,7 @@ def _check_images(inputs: list[str]) -> list[Path]:
 
 def _open_image_rgb(path: Path) -> Image.Image:
     """打开图片；带透明通道且目标为不透明格式时，先合成到白底上。"""
+    Image = _import_pil()
     try:
         im = Image.open(path)
         im.load()
@@ -154,6 +175,7 @@ def _open_image_rgb(path: Path) -> Image.Image:
 
 def _fit_icon(im: Image.Image) -> Image.Image:
     """ICO 图标边长不宜超过 256px，超限按比例缩小。"""
+    Image = _import_pil()
     if max(im.size) <= 256:
         return im
     im = im.copy()
@@ -183,6 +205,7 @@ def convert_images(
     if fmt not in IMAGE_OUTPUT_FORMATS:
         raise ConvertError(f"不支持的图片输出格式：{target_format}")
 
+    Image = _import_pil()
     images = _check_images(inputs)
     ext = _FORMAT_TO_EXT[fmt]
 
@@ -298,6 +321,7 @@ def pdf_to_images(
         raise ConvertError(f"PDF 不存在或已被删除：{pdf_path}")
 
     try:
+        pymupdf = _import_pymupdf()
         doc = pymupdf.open(src)
     except (pymupdf.FileDataError, OSError, ValueError) as exc:
         raise ConvertError("文件不是有效的 PDF，可能已损坏。") from exc
@@ -483,6 +507,7 @@ def pdf_to_text(
         raise ConvertError(f"PDF 不存在或已被删除：{pdf_path}")
 
     try:
+        pymupdf = _import_pymupdf()
         doc = pymupdf.open(src)
     except (pymupdf.FileDataError, OSError, ValueError) as exc:
         raise ConvertError("文件不是有效的 PDF，可能已损坏。") from exc

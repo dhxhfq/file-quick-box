@@ -14,13 +14,31 @@ import json
 from pathlib import Path
 from typing import Callable, Optional
 
-import pymupdf
-from pypdf import PdfReader, PdfWriter
+# 说明：pymupdf / pypdf 属于 PDF 处理期才用到的重依赖，不在模块顶部导入，
+# 改为进入对应处理函数时由 _import_pymupdf() / _import_pypdf() 惰性加载，缩短启动耗时。
 
 from .convert import ConvertError, ProgressCallback, _unique_path
 
 # 允许的旋转角度（度，顺时针）
 _ROTATION_ANGLES = {90, 180, 270, -90, -180, -270}
+
+
+def _import_pymupdf():
+    """延迟导入 PyMuPDF，缺失时抛可直接展示的业务错误。"""
+    try:
+        import pymupdf  # type: ignore
+    except ModuleNotFoundError as exc:
+        raise ConvertError("缺少 PDF 处理依赖（PyMuPDF），请重新安装运行环境。") from exc
+    return pymupdf
+
+
+def _import_pypdf():
+    """延迟导入 pypdf，返回 ``(PdfReader, PdfWriter)``。"""
+    try:
+        from pypdf import PdfReader, PdfWriter  # type: ignore
+    except ModuleNotFoundError as exc:
+        raise ConvertError("缺少 PDF 处理依赖（pypdf），请重新安装运行环境。") from exc
+    return PdfReader, PdfWriter
 
 
 def _check_pdf_files(inputs: list[str]) -> list[Path]:
@@ -65,6 +83,7 @@ def merge_pdfs(
         生成的合并 PDF 绝对路径。
     """
     paths = _check_pdf_files(inputs)
+    PdfReader, PdfWriter = _import_pypdf()
     writer = PdfWriter()
     total = len(paths)
 
@@ -111,6 +130,7 @@ def split_pdf(
         拆分出的 PDF 绝对路径列表。
     """
     src = _single_pdf(pdf_path)
+    PdfReader, PdfWriter = _import_pypdf()
     try:
         reader = PdfReader(str(src))
     except Exception as exc:
@@ -161,6 +181,7 @@ def rotate_pdf(
     if angle not in _ROTATION_ANGLES:
         raise ConvertError("旋转角度仅支持 90 / 180 / 270 度。")
     src = _single_pdf(pdf_path)
+    PdfReader, PdfWriter = _import_pypdf()
     try:
         reader = PdfReader(str(src))
     except Exception as exc:
@@ -188,6 +209,7 @@ def rotate_pdf(
 
 
 def _open_pdf(src: Path) -> pymupdf.Document:
+    pymupdf = _import_pymupdf()
     try:
         return pymupdf.open(src)
     except (pymupdf.FileDataError, OSError, ValueError) as exc:
