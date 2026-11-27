@@ -103,9 +103,12 @@
 新增依赖前必须核对许可证；优先 MIT / BSD / Apache / PSF 等宽松许可以缩小传染面；
 若要再引入 GPL / AGPL / LGPL 等强传染协议的库，须先评估与 AGPL-3.0 的兼容性；不照搬任何受限源码（产品思路可借鉴）。
 
+### 5.1 直接依赖（requirements.txt）
+
 | 组件 | 许可证 | 说明 |
 | --- | --- | --- |
 | **FileQuickBox（本项目代码）** | **AGPL-3.0** | 整体按 AGPL-3.0 开源；衍生作品同协议 |
+| Flet / flet_desktop | Apache-2.0 | 界面框架；宽松许可，与 AGPL-3.0 兼容 |
 | Python 标准库（zipfile / tarfile / csv / json / codecs / html.parser / xml） | PSF | 宽松，可随项目分发 |
 | Pillow | MIT-CMU | 宽松 |
 | pypdf | BSD-3-Clause | 宽松 |
@@ -113,7 +116,36 @@
 | python-docx | MIT | 宽松 |
 | mammoth | BSD-2-Clause | 宽松 |
 | markdown | BSD-3-Clause | 宽松 |
-| **PyMuPDF** | **AGPL-3.0 或 Artifex 商业双授权** | 本项目选用其 **AGPL-3.0** 条款，与整体协议一致；若日后需要闭源分发，须购买 Artifex 商业授权，或替换为宽松许可的渲染库（见档 2 / 方案 C）。 |
+| **PyMuPDF** | **AGPL-3.0 或 Artifex 商业双授权** | 本项目选用其 **AGPL-3.0** 条款，与整体协议一致；若日后需要闭源分发，须购买 Artifex 商业授权，或替换为宽松许可的渲染库 |
+
+### 5.2 打包产物内捆绑的传递依赖
+
+下表为 `flet pack` 实际收进 onedir 目录的第三方运行时组件及其许可证（均为宽松许可，与 AGPL-3.0 兼容）：
+
+| 组件 | 许可证 | 来源 |
+| --- | --- | --- |
+| numpy | BSD-3-Clause（合集：0BSD / MIT / Zlib / CC0-1.0） | PyMuPDF / 图片处理传递依赖 |
+| lxml | BSD-3-Clause | python-docx 传递依赖 |
+| pydantic / pydantic-core | MIT | Flet 传递依赖 |
+| psutil | BSD-3-Clause | Flet 传递依赖 |
+| watchfiles | MIT | Flet 文件监听 |
+| websockets | BSD-3-Clause | Flet 桌面通信 |
+| httptools | MIT | Flet 传输层 |
+| opentelemetry-api | Apache-2.0 | Flet 可观测性 |
+| click | BSD-3-Clause | 命令行 |
+| charset-normalizer | MIT | 编码识别 |
+| PyYAML | MIT | 配置解析 |
+| setuptools | MIT | 运行时引导 |
+| tzdata | Apache-2.0 | 时区数据 |
+| et_xmlfile | MIT | openpyxl 传递依赖 |
+| **certifi** | **MPL-2.0** | CA 证书包；弱文件级 copyleft，与 AGPL-3.0 兼容，分发时保留其许可与证书文件即可 |
+
+> 除上表 PyMuPDF（AGPL-3.0，主动选择）与 certifi（MPL-2.0）外，产物内其余第三方组件均为 MIT / BSD / Apache-2.0 / PSF 宽松许可，**不含 GPL / LGPL 等强传染组件**。
+
+### 5.3 构建工具（不随成品分发）
+
+- **PyInstaller**（`requirements-build.txt`）：GPLv2-or-later + 特殊 bootloader 例外。该例外允许用它打包任意许可证的应用；生成的可执行产物**不受 GPL 传染**，也无需在成品中附带 PyInstaller 许可或署名。它仅在本机打包期使用，不进入安装包。
+- **Inno Setup**：外部打包工具，编译器在本机使用，不在产物内重新分发。
 
 > 后续若引入新库，须在本表登记许可证与体积；与 AGPL-3.0 不兼容、或许可未明确的库一律不接入。
-> 分发打包成品（exe）时，须随附本仓库源码地址，以满足 AGPL-3.0 对对应源码的提供要求。
+> 分发打包成品（exe / 安装器）时，须随附本仓库源码地址，以满足 AGPL-3.0 对对应源码的提供要求。

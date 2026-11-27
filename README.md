@@ -195,7 +195,7 @@ winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 
 本项目基于 [GNU AGPL-3.0](LICENSE) 开源：可自由学习、修改与二次发布，但**衍生作品须同样以 AGPL-3.0 开源**，不能闭源商用。
 
-> 说明：项目捆绑的 [PyMuPDF](https://pymupdf.readthedocs.io/) 为 AGPL-3.0 / 商业双授权，本项目选择其 AGPL-3.0 条款整体发布；其余依赖均为 MIT / BSD 宽松许可（详见 [MATRIX.md](MATRIX.md) 第五节）。分发打包成品时，须随附本仓库源码地址。
+> 说明：项目捆绑的 [PyMuPDF](https://pymupdf.readthedocs.io/) 为 AGPL-3.0 / 商业双授权，本项目选择其 AGPL-3.0 条款整体发布；界面框架 [Flet](https://flet.dev/) 为 Apache-2.0，其余运行依赖与传递组件均为 MIT / BSD / Apache-2.0 / PSF 等宽松许可，唯一弱 copyleft 组件 certifi（MPL-2.0）与 AGPL-3.0 兼容（完整清单详见 [MATRIX.md](MATRIX.md) 第五节）。分发打包成品时，须随附本仓库源码地址。
 
 ## 🙏 参考与借鉴思路
 
