@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -28,6 +29,10 @@ class TestArchive(unittest.TestCase):
         (self.src / "sub").mkdir(parents=True)
         (self.src / "a.txt").write_text("hello", encoding="utf-8")
         (self.src / "sub" / "b.txt").write_text("world", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_compress_extract_roundtrip(self) -> None:
         """压缩后再解压，内容与层级应保持一致（保留顶层文件夹）。"""
@@ -117,6 +122,10 @@ class TestTarExtract(unittest.TestCase):
         self.tgz = self.tmp / "demo.tar.gz"
         with tarfile.open(self.tgz, "w:gz") as t:
             t.add(self.src, arcname="demo_folder")
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_extract_tar_gz_keeps_structure(self) -> None:
         out = self.tmp / "out"

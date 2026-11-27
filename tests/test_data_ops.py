@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -46,6 +47,10 @@ class TestTableConvert(unittest.TestCase):
 
         self.tsv = self.tmp / "data.tsv"
         self.tsv.write_text("name\tage\nAda\t30\nBob\t25\n", encoding="utf-8-sig")
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_csv_to_xlsx(self) -> None:
         out = data_ops.convert_table(str(self.csv), ".xlsx")
@@ -118,6 +123,10 @@ class TestTableConvert(unittest.TestCase):
 class TestMarkupHtml(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_markdown_to_html(self) -> None:
         md = self.tmp / "readme.md"

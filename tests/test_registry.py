@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import tempfile
 import unittest
@@ -23,7 +24,6 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import convert  # noqa: E402
 from core.converters import REGISTRY, Converter, ConvertResult, Registry  # noqa: E402
 
 
@@ -65,6 +65,10 @@ class TestBuiltinRegistry(unittest.TestCase):
         page2.insert_text((72, 72), "World", fontsize=12)
         doc2.save(self.pdf2)
         doc2.close()
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_builtins_registered(self) -> None:
         """内置条目应全部注册，且 key 唯一。"""

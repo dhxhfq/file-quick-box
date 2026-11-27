@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,13 @@ import main  # noqa: E402
 
 
 class TestOpenLocation(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
     def test_missing_path_returns_false_with_message(self) -> None:
         """不存在的路径应返回失败，并给出「已被移动或删除」的中文提示。"""
         ghost = str(Path(tempfile.gettempdir()) / "no_such_file_xyz.txt")
@@ -32,7 +40,7 @@ class TestOpenLocation(unittest.TestCase):
 
     def test_existing_file_recognized(self) -> None:
         """存在的文件应通过存在性校验（不实际弹出资源管理器）。"""
-        tmp = Path(tempfile.mkdtemp()) / "real.txt"
+        tmp = self.tmp / "real.txt"
         tmp.write_text("x", encoding="utf-8")
         self.assertTrue(tmp.exists())
 

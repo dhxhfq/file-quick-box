@@ -10,6 +10,7 @@ PDF 页面操作与结构化导出的自动化测试（unittest）。
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -39,6 +40,10 @@ class TestPdfOps(unittest.TestCase):
         self.pdf2 = self.tmp / "b.pdf"
         _make_pdf(self.pdf1, ["Alpha"])
         _make_pdf(self.pdf2, ["Beta", "Gamma"])
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_merge_pdfs(self) -> None:
         out = pdf_ops.merge_pdfs([str(self.pdf1), str(self.pdf2)])

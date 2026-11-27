@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Optional
 
 # 说明：pymupdf / pypdf 属于 PDF 处理期才用到的重依赖，不在模块顶部导入，
 # 改为进入对应处理函数时由 _import_pymupdf() / _import_pypdf() 惰性加载，缩短启动耗时。

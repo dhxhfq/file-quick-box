@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,10 @@ class TestConvert(unittest.TestCase):
         _make_image(self.img1, (120, 160, 200))
         _make_image(self.img2, (200, 120, 160))
         self.images = [str(self.img1), str(self.img2)]
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_convert_images_to_each_format(self) -> None:
         """PNG 可转出 JPEG / WebP / BMP / TIFF / GIF / ICO / AVIF，产物能被 Pillow 重新打开。"""

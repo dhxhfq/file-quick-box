@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Optional, Protocol
+from typing import Callable, Optional
 
 # 进度回调签名：(已处理数量, 总数量, 当前处理项名称)
 ProgressCallback = Callable[[int, int, str], None]

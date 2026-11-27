@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,10 @@ def _make_docx(path: Path, lines: list[str]) -> None:
 class TestDocConvert(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self) -> None:
+        """每个用例后清理临时目录，避免在系统 Temp 残留垃圾。"""
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_txt_to_docx(self) -> None:
         """txt 转 docx：段落数与原行数一致，产物可被 python-docx 打开。"""
