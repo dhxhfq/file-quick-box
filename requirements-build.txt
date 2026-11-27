@@ -1,3 +1,4 @@
 # 打包 / 构建工具依赖（仅打包时需要，运行程序不需要）
-# 用 flet pack（PyInstaller 路线）把 Python 代码 + flet_desktop 内置运行时收成单文件 exe。
+# 用 flet pack -D（PyInstaller 文件夹模式）把 Python 代码 + flet_desktop 内置运行时收成 onedir 目录，
+# 再由 Inno Setup 打成安装器。Inno Setup 为外部工具，通过 winget 安装，不在此清单内。
 pyinstaller==6.22.3

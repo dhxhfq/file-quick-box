@@ -88,6 +88,7 @@ file-quick-box/
 │   ├── test_data_ops.py      # 表格 / Markdown / HTML 互转测试
 │   └── test_registry.py      # 注册表归类、过滤与调度测试
 ├── assets/                  # 图标、截图等静态资源
+├── installer/               # Inno Setup 安装脚本与简中语言文件
 ├── requirements.txt         # Python 运行依赖清单
 ├── requirements-build.txt   # 打包工具依赖（PyInstaller）
 ├── .gitignore
@@ -117,10 +118,14 @@ python main.py
 python -m unittest discover -s tests -v
 ```
 
-## 📦 打包成 Windows 可执行程序
+## 📦 打包成 Windows 安装程序
 
-本项目采用 **PyInstaller 路线（`flet pack`）**：复用 `flet_desktop` 自带的预编译运行时，
-**不需要下载 Flutter SDK 或安装 Visual Studio C++ 工具链**，打包速度快、网络友好。
+本项目采用 **PyInstaller 路线（`flet pack -D` 文件夹模式）+ Inno Setup 安装器**：复用 `flet_desktop` 自带的预编译运行时，
+**不需要下载 Flutter SDK 或安装 Visual Studio C++ 工具链**。
+
+选用文件夹模式（onedir）而非单文件（onefile）：onefile 每次启动都要把整包解压到临时目录，启动约 4 秒；
+onedir 省去这步解压，启动约 1.4 秒。最终由 Inno Setup 把 onedir 目录打成单个安装器 `setup.exe`，
+用户双击安装即可，自动创建桌面 / 开始菜单快捷方式并带卸载项。
 
 ```powershell
 # 1. 安装运行依赖
@@ -129,16 +134,24 @@ python -m pip install -r requirements.txt
 # 2. 安装打包工具（仅打包时需要）
 python -m pip install -r requirements-build.txt
 
-# 3. 打包为单文件 exe（无控制台黑窗，-i 嵌入应用图标）
-flet pack main.py --name FileQuickBox --product-name FileQuickBox -i assets/icon.ico -y
+# 3. 打 onedir 文件夹产物（无控制台黑窗，-i 嵌入应用图标）
+flet pack main.py -D --name FileQuickBox --product-name FileQuickBox -i assets/icon.ico -y
+
+# 4. 安装 Inno Setup 6（仅首次，winget 一键安装）
+winget install --id JRSoftware.InnoSetup -e --scope machine --silent
+
+# 5. 编译安装器（产物在 dist\installer\FileQuickBoxSetup-1.0.0.exe）
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\FileQuickBox.iss
 ```
 
-产物位于 `dist\FileQuickBox.exe`（单文件，约 166MB，内含 Flet 桌面运行时、Pillow、PyMuPDF、pypdf、openpyxl、python-docx、mammoth 等库），可直接分发给他人。
+产物说明：
+
+- `dist\FileQuickBox\`：onedir 中间目录（exe + `_internal\`），供安装器打包，一般不直接分发。
+- `dist\installer\FileQuickBoxSetup-1.0.0.exe`：**对外分发的安装器**（lzma2 压缩，约 128MB）。
 
 > 说明：
-> - 单文件（onefile）首次启动会先解压到临时目录，启动需等待几秒，属正常现象；再次启动会快一些。
-> - 体积主要来自 Flet 运行时与 PyMuPDF 的 MuPDF 原生库；后续可通过改文件夹模式（onedir）、裁剪未用插件进一步瘦身。
-> - `flet build windows` 是另一条原生编译路线，但需要下载约 1GB 的 Flutter 工具链并配置 C++ 编译环境，当前暂不采用。
+> - 安装器默认仅为当前用户安装到 `%LocalAppData%\Programs\FileQuickBox`，免管理员权限；卸载时在"应用和功能"或开始菜单卸载项即可完整清除。
+> - 体积主要来自 Flet 运行时与 PyMuPDF 的 MuPDF 原生库；`flet build windows` 是另一条原生编译路线，但需要下载约 1GB 的 Flutter 工具链并配置 C++ 编译环境，当前暂不采用。
 > - 目前仅面向 Windows 验证；代码结构未写死平台路径，后续可扩展 macOS / Linux。
 
 ## 🗺 后续路线图
