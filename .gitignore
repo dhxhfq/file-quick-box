@@ -24,3 +24,14 @@ dist/
 Thumbs.db
 .idea/
 .vscode/
+
+# ---- 密钥 / 凭据（本项目纯离线无外联，兜底防止误入库）----
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.secret
+credentials.json
+token.txt
