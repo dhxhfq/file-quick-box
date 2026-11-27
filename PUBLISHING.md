@@ -72,8 +72,8 @@ git push -u origin main
 # 安装打包工具（仅首次）
 python -m pip install -r requirements-build.txt
 
-# 打包 Windows 单文件 exe
-flet pack main.py --name FileQuickBox --product-name FileQuickBox -y
+# 打包 Windows 单文件 exe（-i 嵌入 assets/icon.ico 图标）
+flet pack main.py --name FileQuickBox --product-name FileQuickBox -i assets/icon.ico -y
 ```
 
 产物在 `dist\FileQuickBox.exe`。回到 GitHub 仓库：

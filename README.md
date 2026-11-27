@@ -129,8 +129,8 @@ python -m pip install -r requirements.txt
 # 2. 安装打包工具（仅打包时需要）
 python -m pip install -r requirements-build.txt
 
-# 3. 打包为单文件 exe（无控制台黑窗）
-flet pack main.py --name FileQuickBox --product-name FileQuickBox -y
+# 3. 打包为单文件 exe（无控制台黑窗，-i 嵌入应用图标）
+flet pack main.py --name FileQuickBox --product-name FileQuickBox -i assets/icon.ico -y
 ```
 
 产物位于 `dist\FileQuickBox.exe`（单文件，约 166MB，内含 Flet 桌面运行时、Pillow、PyMuPDF、pypdf、openpyxl、python-docx、mammoth 等库），可直接分发给他人。
