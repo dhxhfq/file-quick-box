@@ -150,8 +150,9 @@ def main(page: ft.Page):
                 ),
                 ft.Text(source_line, size=12, selectable=True),
                 ft.Text(
-                    "第三方许可：Pillow / openpyxl / python-docx 为 MIT；pypdf / mammoth / "
-                    "markdown 为 BSD；PyMuPDF 采用 AGPL-3.0 条款。",
+                    "第三方许可：Flet 为 Apache-2.0；Pillow / openpyxl / python-docx 等为 MIT；"
+                    "pypdf / mammoth / markdown 为 BSD；PyMuPDF 采用 AGPL-3.0 条款；"
+                    "certifi 为 MPL-2.0（兼容 AGPL-3.0）。",
                     size=11,
                     color=ft.Colors.OUTLINE,
                 ),
