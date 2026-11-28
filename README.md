@@ -142,14 +142,14 @@ flet pack main.py -D --name FileQuickBox --product-name FileQuickBox -i assets/i
 # 4. 安装 Inno Setup 6（仅首次，winget 一键安装）
 winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 
-# 5. 编译安装器（产物在 dist\installer\FileQuickBoxSetup-1.0.0.exe）
+# 5. 编译安装器（产物在 dist\installer\FileQuickBoxSetup-1.0.1.exe）
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\FileQuickBox.iss
 ```
 
 产物说明：
 
 - `dist\FileQuickBox\`：onedir 中间目录（exe + `_internal\`），供安装器打包，一般不直接分发。
-- `dist\installer\FileQuickBoxSetup-1.0.0.exe`：**对外分发的安装器**（lzma2 压缩，约 128MB）。
+- `dist\installer\FileQuickBoxSetup-1.0.1.exe`：**对外分发的安装器**（lzma2 压缩，约 128MB）。
 
 > 说明：
 > - 安装器默认仅为当前用户安装到 `%LocalAppData%\Programs\FileQuickBox`，免管理员权限；卸载时在"应用和功能"或开始菜单卸载项即可完整清除。

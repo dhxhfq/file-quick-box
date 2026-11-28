@@ -78,15 +78,15 @@ flet pack main.py -D --name FileQuickBox --product-name FileQuickBox -i assets/i
 # 2. 安装 Inno Setup 6（仅首次）
 winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 
-# 3. 编译安装器，产物在 dist\installer\FileQuickBoxSetup-1.0.0.exe
+# 3. 编译安装器，产物在 dist\installer\FileQuickBoxSetup-1.0.1.exe
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\FileQuickBox.iss
 ```
 
-对外分发的是 `dist\installer\FileQuickBoxSetup-1.0.0.exe` 安装器。回到 GitHub 仓库：
+对外分发的是 `dist\installer\FileQuickBoxSetup-1.0.1.exe` 安装器。回到 GitHub 仓库：
 
 1. 右侧 Releases → Draft a new release。
-2. 打标签 `v1.0.0`，填写标题与更新说明。
-3. 把安装器 `FileQuickBoxSetup-1.0.0.exe` 拖入附件，发布。
+2. 打标签 `v1.0.1`，填写标题与更新说明。
+3. 把安装器 `FileQuickBoxSetup-1.0.1.exe` 拖入附件，发布。
 
 > AGPL-3.0 要求：分发打包成品（exe）时，必须让获取者能拿到对应源码。Release 描述里附上本仓库地址即可；
 > 仓库保持公开，即满足"对应源码可获取"的要求。

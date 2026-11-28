@@ -7,11 +7,11 @@
 ; 本地编译示例（项目根目录下）：
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\FileQuickBox.iss
 ;
-; 产物：dist\installer\FileQuickBoxSetup-1.0.0.exe
+; 产物：dist\installer\FileQuickBoxSetup-1.0.1.exe
 ; ============================================================================
 
 #define MyAppName "FileQuickBox"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "dhxhfq"
 #define MyAppExeName "FileQuickBox.exe"
 ; onedir 打包产物目录（相对本脚本所在的 installer\ 目录）
