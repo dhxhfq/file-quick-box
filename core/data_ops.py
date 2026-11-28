@@ -88,13 +88,31 @@ _READERS: dict[str, Callable[[Path], list[dict]]] = {
 }
 
 
+# 可作为公式引导符的首字符：以这些字符开头的单元格被表格软件（Excel / WPS）
+# 当作公式执行，写出时需加前导单引号强制按文本处理。
+_FORMULA_LEAD_CHARS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe_cell(value: object) -> str:
+    """写出到表格前的单元格防护：公式引导符开头时加前导单引号，避免被当作公式执行。"""
+    s = "" if value is None else str(value)
+    if s[:1] in _FORMULA_LEAD_CHARS:
+        return "'" + s
+    return s
+
+
+def _escaped_rows(rows: list[dict]) -> list[dict]:
+    """批量对一行里的每个单元格做公式注入转义（表头与数据一并处理）。"""
+    return [{h: _safe_cell(v) for h, v in row.items()} for row in rows]
+
+
 def _write_csv(rows: list[dict], out: Path) -> None:
     headers = list(rows[0].keys()) if rows else []
     try:
         with open(out, "w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=headers)
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows(_escaped_rows(rows))
     except OSError as exc:
         raise ConvertError(f"CSV 写入失败：{exc}") from exc
 
@@ -105,7 +123,7 @@ def _write_tsv(rows: list[dict], out: Path) -> None:
         with open(out, "w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=headers, delimiter="\t")
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows(_escaped_rows(rows))
     except OSError as exc:
         raise ConvertError(f"TSV 写入失败：{exc}") from exc
 
@@ -118,9 +136,9 @@ def _write_xlsx(rows: list[dict], out: Path) -> None:
     wb = Workbook()
     ws = wb.active
     headers = list(rows[0].keys()) if rows else []
-    ws.append(headers)
+    ws.append([_safe_cell(h) for h in headers])
     for row in rows:
-        ws.append([row.get(h, "") for h in headers])
+        ws.append([_safe_cell(row.get(h, "")) for h in headers])
     try:
         wb.save(out)
     except OSError as exc:
@@ -187,7 +205,7 @@ def convert_table(
     """
     src = Path(input_path)
     if not src.is_file():
-        raise ConvertError(f"文件不存在或已被删除：{input_path}")
+        raise ConvertError(f"文件不存在或已被删除：{src.name}")
     src_ext = src.suffix.lower()
     if src_ext not in TABLE_INPUT_EXTS:
         raise ConvertError(f"不支持的表格格式：{src.name}")
@@ -215,6 +233,133 @@ def convert_table(
 # --------------------------------------------------------------------------
 
 
+# --------------------------------------------------------------------------
+# 输出 HTML 的安全清洗：标签 / 属性白名单，剥离事件属性与危险链接
+# --------------------------------------------------------------------------
+
+_ALLOWED_TAGS = {
+    "p", "br", "strong", "b", "em", "i", "u", "sub", "sup",
+    "h1", "h2", "h3", "h4", "h5", "h6",
+    "ul", "ol", "li", "blockquote", "code", "pre",
+    "a", "table", "thead", "tbody", "tr", "th", "td",
+    "img", "span", "hr", "div", "figure", "figcaption",
+}
+
+# 连同内部内容一起丢弃的危险标签（脚本、框架、表单、多媒体、内联矢量等）
+_DROP_CONTENT_TAGS = {
+    "script", "style", "iframe", "object", "embed", "link", "meta",
+    "form", "input", "button", "textarea", "video", "audio", "svg",
+    "canvas", "base", "noscript", "frame", "frameset",
+}
+
+# 各标签允许保留的属性；"*" 为所有标签通用
+_ALLOWED_ATTRS: dict[str, set[str]] = {
+    "*": {"title", "alt"},
+    "a": {"href", "title", "target", "rel"},
+    "img": {"src", "alt", "title", "width", "height"},
+}
+
+# 自闭合标签
+_SELF_CLOSING = {"br", "hr", "img", "meta", "link"}
+
+
+def _safe_url(url: str) -> Optional[str]:
+    """校验链接 / 资源地址协议；危险协议（javascript:、vbscript:、非图片 data:）返回 None。"""
+    u = (url or "").strip()
+    if not u:
+        return None
+    low = u.lower()
+    if low.startswith(("javascript:", "vbscript:")):
+        return None
+    if low.startswith("data:"):
+        # 仅放行内联图片，其余 data: 资源一律剥离
+        return u if low.startswith("data:image/") else None
+    return u
+
+
+class _HtmlSanitizer(HTMLParser):
+    """按白名单重建 HTML：剥离危险标签与事件属性，保留安全标签与可见文本。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._out: list[str] = []
+        self._drop_depth = 0  # 处于危险标签内时累加，内部内容一并丢弃
+
+    def _filter_attrs(self, tag: str, attrs) -> list[tuple[str, str]]:
+        allowed = _ALLOWED_ATTRS.get("*", set()) | _ALLOWED_ATTRS.get(tag, set())
+        cleaned: list[tuple[str, str]] = []
+        for name, value in attrs:
+            name = name.lower()
+            if name.startswith("on"):  # 事件属性（onclick 等）一律剥离
+                continue
+            if name not in allowed:
+                continue
+            if name in ("href", "src"):
+                safe = _safe_url(str(value or ""))
+                if safe is None:
+                    continue
+                cleaned.append((name, safe))
+                continue
+            cleaned.append((name, html_lib.escape(str(value or ""), quote=True)))
+        return cleaned
+
+    @staticmethod
+    def _render(tag: str, attrs: list[tuple[str, str]], self_closing: bool) -> str:
+        attr_str = "".join(f' {k}="{v}"' for k, v in attrs)
+        if self_closing:
+            return f"<{tag}{attr_str} />"
+        return f"<{tag}{attr_str}>"
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        tag = tag.lower()
+        if tag in _DROP_CONTENT_TAGS:
+            self._drop_depth += 1
+            return
+        if self._drop_depth or tag not in _ALLOWED_TAGS:
+            # 危险标签内、或非白名单标签：标签本身不输出，内部文本保留
+            return
+        self._out.append(self._render(tag, self._filter_attrs(tag, attrs), False))
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        tag = tag.lower()
+        if tag in _DROP_CONTENT_TAGS or self._drop_depth:
+            return
+        if tag not in _ALLOWED_TAGS:
+            return
+        self._out.append(
+            self._render(tag, self._filter_attrs(tag, attrs), tag in _SELF_CLOSING)
+        )
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in _DROP_CONTENT_TAGS:
+            if self._drop_depth:
+                self._drop_depth -= 1
+            return
+        if self._drop_depth:
+            return
+        if tag in _ALLOWED_TAGS:
+            self._out.append(f"</{tag}>")
+
+    def handle_data(self, data: str) -> None:
+        if self._drop_depth == 0:
+            self._out.append(html_lib.escape(data))
+
+    def sanitized(self) -> str:
+        return "".join(self._out)
+
+
+def sanitize_html(body: str) -> str:
+    """对外入口：清洗一段 HTML 片段，返回白名单内的安全 HTML；解析失败退化为纯文本转义。"""
+    parser = _HtmlSanitizer()
+    try:
+        parser.feed(body)
+        parser.close()
+    except Exception:  # 畸形 HTML 容错：宁丢结构，不带出危险内容
+        return html_lib.escape(body)
+    return parser.sanitized()
+
+
 def _wrap_html(title: str, body: str) -> str:
     safe_title = html_lib.escape(title)
     return (
@@ -240,10 +385,10 @@ def markdown_to_html(
 
     src = Path(input_path)
     if not src.is_file():
-        raise ConvertError(f"文件不存在或已被删除：{input_path}")
+        raise ConvertError(f"文件不存在或已被删除：{src.name}")
 
     text = _read_text_bytes(src)
-    body = markdown.markdown(text, extensions=["tables", "fenced_code"])
+    body = sanitize_html(markdown.markdown(text, extensions=["tables", "fenced_code"]))
 
     out_dir = Path(output_dir) if output_dir else src.parent / f"{src.stem}_html"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -271,12 +416,12 @@ def docx_to_html(
 
     src = Path(input_path)
     if not src.is_file():
-        raise ConvertError(f"文件不存在或已被删除：{input_path}")
+        raise ConvertError(f"文件不存在或已被删除：{src.name}")
 
     try:
         with open(src, "rb") as f:
             result = mammoth.convert_to_html(f)
-        body = result.value
+        body = sanitize_html(result.value)
     except Exception as exc:
         raise ConvertError(f"Word 文档无法打开或已损坏：{src.name}") from exc
 
@@ -324,7 +469,7 @@ def plain_text_to_html(
     """纯文本（.txt）转成带基础样式的 HTML 页面，转义特殊字符并保留换行。"""
     src = Path(input_path)
     if not src.is_file():
-        raise ConvertError(f"文件不存在或已被删除：{input_path}")
+        raise ConvertError(f"文件不存在或已被删除：{src.name}")
 
     text = _read_text_bytes(src)
     body = html_lib.escape(text).replace("\n", "<br>\n")
@@ -350,7 +495,7 @@ def html_to_text(
     """HTML 网页去除标签后提取为纯文本（.txt）。"""
     src = Path(input_path)
     if not src.is_file():
-        raise ConvertError(f"文件不存在或已被删除：{input_path}")
+        raise ConvertError(f"文件不存在或已被删除：{src.name}")
 
     raw = _read_text_bytes(src)
     parser = _TextExtractor()

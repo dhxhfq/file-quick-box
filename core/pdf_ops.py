@@ -18,6 +18,7 @@ from typing import Optional
 # 改为进入对应处理函数时由 _import_pymupdf() / _import_pypdf() 惰性加载，缩短启动耗时。
 
 from .convert import ConvertError, ProgressCallback, _unique_path
+from .errors import CancelCheck, check_cancel
 
 # 允许的旋转角度（度，顺时针）
 _ROTATION_ANGLES = {90, 180, 270, -90, -180, -270}
@@ -49,9 +50,9 @@ def _check_pdf_files(inputs: list[str]) -> list[Path]:
     for raw in inputs:
         p = Path(raw)
         if not p.exists():
-            raise ConvertError(f"文件不存在或已被删除：{raw}")
+            raise ConvertError(f"文件不存在或已被删除：{p.name}")
         if not p.is_file():
-            raise ConvertError(f"不是文件，无法作为 PDF 处理：{raw}")
+            raise ConvertError(f"不是文件，无法作为 PDF 处理：{p.name}")
         if p.suffix.lower() != ".pdf":
             raise ConvertError(f"不支持的格式（应为 PDF）：{p.name}")
         result.append(p)
@@ -62,7 +63,7 @@ def _single_pdf(pdf_path: str) -> Path:
     """单文件 PDF 输入校验。"""
     p = Path(pdf_path)
     if not p.is_file():
-        raise ConvertError(f"PDF 不存在或已被删除：{pdf_path}")
+        raise ConvertError(f"PDF 不存在或已被删除：{p.name}")
     return p
 
 
@@ -70,6 +71,7 @@ def merge_pdfs(
     inputs: list[str],
     output_pdf: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> str:
     """
     把多个 PDF 按选择顺序合并为一个 PDF。
@@ -88,6 +90,7 @@ def merge_pdfs(
     total = len(paths)
 
     for index, p in enumerate(paths, start=1):
+        check_cancel(should_cancel)
         try:
             reader = PdfReader(str(p))
             for page in reader.pages:
@@ -117,6 +120,7 @@ def split_pdf(
     pdf_path: str,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     把单个 PDF 逐页拆成多个独立 PDF。
@@ -145,6 +149,7 @@ def split_pdf(
     outputs: list[str] = []
     total = len(reader.pages)
     for index, page in enumerate(reader.pages, start=1):
+        check_cancel(should_cancel)
         writer = PdfWriter()
         writer.add_page(page)
         out = _unique_path(out_dir / f"{src.stem}-page-{index}.pdf")
@@ -165,6 +170,7 @@ def rotate_pdf(
     angle: int = 90,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> str:
     """
     把整份 PDF 的所有页面统一旋转指定角度。
@@ -190,6 +196,7 @@ def rotate_pdf(
     writer = PdfWriter()
     total = len(reader.pages)
     for index, page in enumerate(reader.pages, start=1):
+        check_cancel(should_cancel)
         page.rotate(angle)
         writer.add_page(page)
         if on_progress:
@@ -288,6 +295,7 @@ def pdf_to_svg(
     pdf_path: str,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     把 PDF 逐页导出为 SVG 矢量图，每页一个 ``.svg`` 文件。
@@ -304,6 +312,7 @@ def pdf_to_svg(
     outputs: list[str] = []
     try:
         for index, page in enumerate(doc, start=1):
+            check_cancel(should_cancel)
             svg = page.get_svg_image()
             out = _unique_path(out_dir / f"page-{index}.svg")
             try:

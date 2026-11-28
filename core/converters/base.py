@@ -16,12 +16,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from ..errors import CancelCheck
+
 # 进度回调签名：(已处理数量, 总数量, 当前处理项名称)
 ProgressCallback = Callable[[int, int, str], None]
 
-# 执行函数签名：(输入路径列表, 输出目录[可空], 进度回调) -> 转换结果
+# 执行函数签名：(输入路径列表, 输出目录[可空], 进度回调, 取消检查回调) -> 转换结果
 ConverterRunner = Callable[
-    [list[str], Optional[str], Optional[ProgressCallback]],
+    [list[str], Optional[str], Optional[ProgressCallback], Optional[CancelCheck]],
     "ConvertResult",
 ]
 

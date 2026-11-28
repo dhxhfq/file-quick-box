@@ -20,6 +20,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import convert  # noqa: E402
+from core.errors import TaskCanceledError  # noqa: E402
 
 
 def _make_image(path: Path, color: tuple[int, int, int], size: tuple[int, int] = (80, 60)) -> None:
@@ -104,6 +105,11 @@ class TestConvert(unittest.TestCase):
         self.assertNotEqual(first[0], second[0])
         self.assertTrue(Path(first[0]).exists())
         self.assertTrue(Path(second[0]).exists())
+
+    def test_convert_images_canceled(self) -> None:
+        """取消回调置位时，逐图循环应在检查点中断并抛取消异常。"""
+        with self.assertRaises(TaskCanceledError):
+            convert.convert_images(self.images, "PNG", should_cancel=lambda: True)
 
 
 if __name__ == "__main__":

@@ -24,6 +24,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Optional
 
+from .errors import CancelCheck, check_cancel
+
 # 说明：pymupdf / Pillow 属于转换期才用到的重依赖，这里不在模块顶部导入，
 # 改为在首次进入对应转换函数时由 _import_pymupdf() / _import_pil() 惰性加载，
 # 以缩短程序启动时的模块加载时间。
@@ -151,9 +153,9 @@ def _check_images(inputs: list[str]) -> list[Path]:
     for raw in inputs:
         p = Path(raw)
         if not p.exists():
-            raise ConvertError(f"文件不存在或已被删除：{raw}")
+            raise ConvertError(f"文件不存在或已被删除：{p.name}")
         if not p.is_file():
-            raise ConvertError(f"不是文件，无法作为图片转换：{raw}")
+            raise ConvertError(f"不是文件，无法作为图片转换：{p.name}")
         if p.suffix.lower() not in SUPPORTED_IMAGE_INPUT:
             raise ConvertError(f"不支持的图片格式：{p.name}")
         result.append(p)
@@ -188,6 +190,7 @@ def convert_images(
     target_format: str,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     把多张图片批量转换成目标图片格式，输出到同一目录。
@@ -217,6 +220,7 @@ def convert_images(
     outputs: list[str] = []
     try:
         for index, img_path in enumerate(images, start=1):
+            check_cancel(should_cancel)
             im = _open_image_rgb(img_path)
             # JPEG 不支持透明通道，统一合成白底
             if fmt == "JPEG" and im.mode in ("RGBA", "LA", "P"):
@@ -250,6 +254,7 @@ def images_to_pdf(
     inputs: list[str],
     output_pdf: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> str:
     """
     把多张图片按选择顺序合并为一个 PDF，每张图占一页。
@@ -275,6 +280,7 @@ def images_to_pdf(
     opened: list[Image.Image] = []
     try:
         for index, img_path in enumerate(images, start=1):
+            check_cancel(should_cancel)
             im = _open_image_rgb(img_path).convert("RGB")
             opened.append(im)
             if on_progress:
@@ -298,6 +304,7 @@ def pdf_to_images(
     dpi: int = 150,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     把 PDF 逐页渲染为图片，输出到同名文件夹。
@@ -318,7 +325,7 @@ def pdf_to_images(
 
     src = Path(pdf_path)
     if not src.is_file():
-        raise ConvertError(f"PDF 不存在或已被删除：{pdf_path}")
+        raise ConvertError(f"PDF 不存在或已被删除：{src.name}")
 
     try:
         pymupdf = _import_pymupdf()
@@ -334,6 +341,7 @@ def pdf_to_images(
     total = doc.page_count
     try:
         for index, page in enumerate(doc, start=1):
+            check_cancel(should_cancel)
             pix = page.get_pixmap(dpi=dpi)
             out_path = _unique_path(out_dir / f"page-{index}{ext}")
             pix.save(out_path)
@@ -363,9 +371,9 @@ def _check_files(inputs: list[str], suffixes: set[str], label: str) -> list[Path
     for raw in inputs:
         p = Path(raw)
         if not p.exists():
-            raise ConvertError(f"文件不存在或已被删除：{raw}")
+            raise ConvertError(f"文件不存在或已被删除：{p.name}")
         if not p.is_file():
-            raise ConvertError(f"不是文件，无法作为{label}转换：{raw}")
+            raise ConvertError(f"不是文件，无法作为{label}转换：{p.name}")
         if p.suffix.lower() not in suffixes:
             raise ConvertError(f"不支持的{label}格式：{p.name}")
         result.append(p)
@@ -396,6 +404,7 @@ def text_to_docx(
     inputs: list[str],
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     把 txt / md 等纯文本批量转为 Word（.docx），按行保留为段落。
@@ -419,6 +428,7 @@ def text_to_docx(
     total = len(texts)
     try:
         for index, txt_path in enumerate(texts, start=1):
+            check_cancel(should_cancel)
             content = _read_text_bytes(txt_path)
             doc = Document()
             for line in content.splitlines():
@@ -439,6 +449,7 @@ def docx_to_text(
     target_format: str = "TXT",
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     把 Word（.docx）批量转为纯文本（txt 或 md），提取各段落文字。
@@ -466,6 +477,7 @@ def docx_to_text(
     outputs: list[str] = []
     total = len(docxs)
     for index, docx_path in enumerate(docxs, start=1):
+        check_cancel(should_cancel)
         try:
             doc = Document(str(docx_path))
         except Exception as exc:  # python-docx 损坏时抛各种底层异常，统一兜底
@@ -487,6 +499,7 @@ def pdf_to_text(
     pdf_path: str,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> str:
     """
     提取 PDF 文字层，保存为纯文本 txt。
@@ -504,7 +517,7 @@ def pdf_to_text(
     """
     src = Path(pdf_path)
     if not src.is_file():
-        raise ConvertError(f"PDF 不存在或已被删除：{pdf_path}")
+        raise ConvertError(f"PDF 不存在或已被删除：{src.name}")
 
     try:
         pymupdf = _import_pymupdf()
@@ -519,6 +532,7 @@ def pdf_to_text(
     total = doc.page_count
     try:
         for index, page in enumerate(doc, start=1):
+            check_cancel(should_cancel)
             parts.append(page.get_text())
             if on_progress:
                 on_progress(index, total, f"第 {index} 页")

@@ -119,6 +119,38 @@ class TestTableConvert(unittest.TestCase):
         with self.assertRaises(data_ops.ConvertError):
             data_ops.convert_table(str(self.tmp / "nope.csv"), ".xlsx")
 
+    def test_formula_injection_escaped(self) -> None:
+        """以公式引导符开头的单元格写出时应加前导单引号，避免被表格软件当公式执行。"""
+        src = self.tmp / "formula.csv"
+        src.write_text(
+            "name,note\n=SUM(A1:A2),=1+1\n+2,-3\n@cmd,plain\n",
+            encoding="utf-8-sig",
+        )
+        out = data_ops.convert_table(str(src), ".xlsx")
+        from openpyxl import load_workbook
+
+        wb = load_workbook(out, read_only=True)
+        rows = list(wb.active.iter_rows(values_only=True))
+        wb.close()
+        # 表头不以引导符开头，不加引号；引导符开头的单元格被加前导单引号防护，普通文本不变
+        self.assertEqual(rows[0], ("name", "note"))
+        self.assertEqual(rows[1][0], "'=SUM(A1:A2)")
+        self.assertEqual(rows[1][1], "'=1+1")
+        self.assertEqual(rows[2][0], "'+2")
+        self.assertEqual(rows[2][1], "'-3")
+        self.assertEqual(rows[3][0], "'@cmd")
+        self.assertEqual(rows[3][1], "plain")
+
+    def test_formula_injection_tsv(self) -> None:
+        """TSV 写出同样做公式注入转义。"""
+        src = self.tmp / "formula2.csv"
+        src.write_text("v\n=1+1\n+2\n", encoding="utf-8-sig")
+        out = data_ops.convert_table(str(src), ".tsv")
+        with open(out, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
+        self.assertTrue(rows[0]["v"].startswith("'"))
+        self.assertTrue(rows[1]["v"].startswith("'"))
+
 
 class TestMarkupHtml(unittest.TestCase):
     def setUp(self) -> None:
@@ -184,6 +216,36 @@ class TestMarkupHtml(unittest.TestCase):
         self.assertIn("&lt;b&gt;", html)
         self.assertIn("&amp;", html)
         self.assertNotIn("<title>a<b>", html)
+
+    def test_sanitize_strips_script_handlers_and_js_url(self) -> None:
+        """危险脚本、事件属性、javascript: 链接必须被剥离，安全标签与文本保留。"""
+        dirty = (
+            "<p>安全文本</p>"
+            "<script>alert('x')</script>"
+            "<iframe src=\"http://evil\"></iframe>"
+            "<a href=\"javascript:alert(1)\" onclick=\"evil()\">链接文本</a>"
+            "<img src=\"pic.png\" alt=\"图\" onload=\"evil()\">"
+        )
+        clean = data_ops.sanitize_html(dirty)
+        self.assertNotIn("<script", clean.lower())
+        self.assertNotIn("alert", clean)
+        self.assertNotIn("<iframe", clean.lower())
+        self.assertNotIn("onclick", clean)
+        self.assertNotIn("onload", clean)
+        self.assertNotIn("javascript:", clean)
+        self.assertIn("安全文本", clean)
+        self.assertIn("<p>", clean)
+        self.assertIn("链接文本", clean)
+        self.assertIn("pic.png", clean)  # 安全的图片地址保留
+
+    def test_sanitize_drops_non_image_data_url(self) -> None:
+        """非图片的 data: 资源地址应被剥离，内联图片 data: 可保留。"""
+        clean = data_ops.sanitize_html(
+            '<img src="data:text/html,<script>x</script>" alt="bad">'
+            '<img src="data:image/png;base64,AAAA" alt="good">'
+        )
+        self.assertNotIn("data:text/html", clean)
+        self.assertIn("data:image/png", clean)
 
 
 if __name__ == "__main__":

@@ -28,6 +28,7 @@ import flet as ft
 
 from core import archive, convert
 from core.converters import REGISTRY
+from core.errors import TaskCanceledError
 
 # ---------- 版权与协议信息（GNU AGPL-3.0）----------
 # 发布到 GitHub 后把 SOURCE_URL 填成仓库地址，便于按 AGPL-3.0 向分发对象提供对应源码；
@@ -104,6 +105,8 @@ def main(page: ft.Page):
     # checked 表示该条目是否参与本次压缩 / 转换；新加入的条目默认勾选。
     selected: list[dict[str, object]] = []
     busy = {"running": False}  # 用 dict 便于在闭包里修改
+    # 取消请求标志：运行中由取消按钮置 True，核心循环在检查点读取并中断任务。
+    cancel = {"requested": False}
     # 输出目录：None 表示默认（源文件同级，由底层自动命名/建子目录）。
     output_dir: dict[str, Optional[str]] = {"path": None}
 
@@ -414,6 +417,7 @@ def main(page: ft.Page):
 
     def _run_compress():
         busy["running"] = True
+        cancel["requested"] = False
         _set_buttons_enabled(False)
         progress.visible = True
         progress.value = 0
@@ -427,24 +431,31 @@ def main(page: ft.Page):
                 out_dir = Path(output_dir["path"])
                 out_dir.mkdir(parents=True, exist_ok=True)
                 out_zip = str(out_dir / f"{stem}.zip")
-            zip_path = archive.compress(inputs, out_zip, on_progress=_update_progress)
+            zip_path = archive.compress(
+                inputs, out_zip, on_progress=_update_progress,
+                should_cancel=lambda: cancel["requested"],
+            )
             progress.value = 1
             _set_status(f"✔ 压缩完成：{zip_path}", ft.Colors.GREEN)
             last_output.value = zip_path
             last_output.visible = True
             open_btn.visible = True
+        except TaskCanceledError:
+            _set_status("⏹ 任务已取消", ft.Colors.ORANGE)
         except archive.ArchiveError as exc:
             _set_status(f"✘ {exc}", ft.Colors.RED)
         except Exception as exc:  # 兜底，避免线程内异常静默
             _set_status(f"✘ 未知错误：{exc}", ft.Colors.RED)
         finally:
             busy["running"] = False
+            cancel["requested"] = False
             _set_buttons_enabled(True)
             progress.visible = False
             page.update()
 
     def _run_extract():
         busy["running"] = True
+        cancel["requested"] = False
         _set_buttons_enabled(False)
         progress.visible = True
         progress.value = 0
@@ -460,9 +471,15 @@ def main(page: ft.Page):
             for idx, ap in enumerate(archives, start=1):
                 dest = str(Path(ap).parent / archive.archive_base_name(ap))
                 if archive.is_zip(ap):
-                    files = archive.extract(ap, dest, on_progress=_update_progress)
+                    files = archive.extract(
+                        ap, dest, on_progress=_update_progress,
+                        should_cancel=lambda: cancel["requested"],
+                    )
                 else:
-                    files = archive.extract_tar(ap, dest, on_progress=_update_progress)
+                    files = archive.extract_tar(
+                        ap, dest, on_progress=_update_progress,
+                        should_cancel=lambda: cancel["requested"],
+                    )
                 last_extracted = dest
                 status_text.value = f"已解压 {idx}/{len(archives)}：{len(files)} 个文件"
                 page.update()
@@ -471,18 +488,22 @@ def main(page: ft.Page):
             last_output.value = last_extracted
             last_output.visible = True
             open_btn.visible = True
+        except TaskCanceledError:
+            _set_status("⏹ 任务已取消", ft.Colors.ORANGE)
         except archive.ArchiveError as exc:
             _set_status(f"✘ {exc}", ft.Colors.RED)
         except Exception as exc:
             _set_status(f"✘ 未知错误：{exc}", ft.Colors.RED)
         finally:
             busy["running"] = False
+            cancel["requested"] = False
             _set_buttons_enabled(True)
             progress.visible = False
             page.update()
 
     def _run_convert():
         busy["running"] = True
+        cancel["requested"] = False
         _set_buttons_enabled(False)
         progress.visible = True
         progress.value = 0
@@ -497,13 +518,18 @@ def main(page: ft.Page):
                 raise convert.ConvertError("未知的转换操作。")
 
             paths = [str(s["path"]) for s in alive]
-            result = converter.run(paths, output_dir["path"], _update_progress)
+            result = converter.run(
+                paths, output_dir["path"], _update_progress,
+                lambda: cancel["requested"],
+            )
 
             progress.value = 1
             last_output.value = result.open_target
             _set_status(result.summary, ft.Colors.GREEN)
             last_output.visible = True
             open_btn.visible = True
+        except TaskCanceledError:
+            _set_status("⏹ 任务已取消", ft.Colors.ORANGE)
         except convert.ConvertError as exc:
             _set_status(f"✘ {exc}", ft.Colors.RED)
         except archive.ArchiveError as exc:
@@ -512,6 +538,7 @@ def main(page: ft.Page):
             _set_status(f"✘ 未知错误：{exc}", ft.Colors.RED)
         finally:
             busy["running"] = False
+            cancel["requested"] = False
             _set_buttons_enabled(True)
             _refresh_convert_options()
             progress.visible = False
@@ -527,6 +554,9 @@ def main(page: ft.Page):
         target_dropdown.disabled = not enabled
         out_pick_btn.disabled = not enabled
         out_clear_btn.disabled = not enabled
+        # 取消按钮仅在任务运行中出现并保持可用
+        cancel_btn.visible = not enabled
+        cancel_btn.disabled = False
 
     def open_output_folder(_):
         if not last_output.value:
@@ -534,6 +564,12 @@ def main(page: ft.Page):
         ok, msg = reveal_path(last_output.value)
         if not ok:
             _set_status(msg, ft.Colors.RED)
+
+    def _request_cancel(_):
+        """运行中点击取消：置位取消标志；核心循环在检查点读取后中断。"""
+        if busy["running"] and not cancel["requested"]:
+            cancel["requested"] = True
+            _set_status("正在取消…", ft.Colors.ORANGE)
 
     # ---------- 按钮 ----------
     pick_files_btn = ft.OutlinedButton(
@@ -583,6 +619,13 @@ def main(page: ft.Page):
         icon=ft.Icons.SWAP_HORIZ,
         disabled=True,
         on_click=lambda _: page.run_thread(_run_convert),
+    )
+
+    cancel_btn = ft.OutlinedButton(
+        "取消任务",
+        icon=ft.Icons.STOP_CIRCLE_OUTLINED,
+        visible=False,
+        on_click=_request_cancel,
     )
 
     last_output = ft.Text("", size=12, color=ft.Colors.OUTLINE, visible=False,
@@ -642,6 +685,7 @@ def main(page: ft.Page):
         ft.Row(controls=[compress_btn, extract_btn], spacing=10),
         ft.Text("格式转换", size=14, weight=ft.FontWeight.W_600),
         ft.Row(controls=[target_dropdown, convert_btn], spacing=10),
+        ft.Row(controls=[cancel_btn], alignment=ft.MainAxisAlignment.CENTER),
         progress,
         status_text,
         ft.Row(controls=[last_output, open_btn], spacing=8,

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from core import convert, pdf_ops, data_ops
+from core.errors import CancelCheck
 
 from .base import Converter, ConvertResult, ProgressCallback
 from .registry import REGISTRY
@@ -61,85 +62,96 @@ def _resolve_single_path(paths: list[str], output_dir: Optional[str],
 
 def _run_images_to(fmt: str):
     def runner(paths: list[str], output_dir: Optional[str],
-               on_progress: Optional[ProgressCallback]) -> ConvertResult:
-        outs = convert.convert_images(paths, fmt, output_dir, on_progress)
+               on_progress: Optional[ProgressCallback],
+               should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
+        outs = convert.convert_images(paths, fmt, output_dir, on_progress, should_cancel)
         return _result_from_list(outs, f"✔ 已转换 {len(outs)} 张图片")
 
     return runner
 
 
 def _run_images_to_pdf(paths: list[str], output_dir: Optional[str],
-                       on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                       on_progress: Optional[ProgressCallback],
+                       should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     out_pdf = _resolve_single_path(paths, output_dir, ".pdf")
-    out = convert.images_to_pdf(paths, out_pdf, on_progress)
+    out = convert.images_to_pdf(paths, out_pdf, on_progress, should_cancel)
     return _result_single(out, "✔ 图片已合并为 PDF")
 
 
 def _run_pdf_to_images(fmt: str):
     def runner(paths: list[str], output_dir: Optional[str],
-               on_progress: Optional[ProgressCallback]) -> ConvertResult:
+               on_progress: Optional[ProgressCallback],
+               should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
         src = _require_single(paths)
-        outs = convert.pdf_to_images(src, fmt, output_dir, on_progress)
+        outs = convert.pdf_to_images(src, fmt, output_dir, on_progress, should_cancel)
         return _result_from_list(outs, f"✔ PDF 已转为 {len(outs)} 张图片")
 
     return runner
 
 
 def _run_pdf_to_text(paths: list[str], output_dir: Optional[str],
-                     on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                     on_progress: Optional[ProgressCallback],
+                     should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
-    out = convert.pdf_to_text(src, output_dir, on_progress)
+    out = convert.pdf_to_text(src, output_dir, on_progress, should_cancel)
     return _result_single(out, "✔ PDF 文字已提取为文本")
 
 
 def _run_merge_pdfs(paths: list[str], output_dir: Optional[str],
-                    on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                    on_progress: Optional[ProgressCallback],
+                    should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     out_pdf = _resolve_single_path(paths, output_dir, "_merged.pdf")
-    out = pdf_ops.merge_pdfs(paths, out_pdf, on_progress)
+    out = pdf_ops.merge_pdfs(paths, out_pdf, on_progress, should_cancel)
     return _result_single(out, "✔ 多个 PDF 已合并为一个")
 
 
 def _run_split_pdf(paths: list[str], output_dir: Optional[str],
-                   on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                   on_progress: Optional[ProgressCallback],
+                   should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
-    outs = pdf_ops.split_pdf(src, output_dir, on_progress)
+    outs = pdf_ops.split_pdf(src, output_dir, on_progress, should_cancel)
     return _result_from_list(outs, f"✔ 已拆分为 {len(outs)} 个 PDF")
 
 
 def _run_rotate_pdf(angle: int):
     def runner(paths: list[str], output_dir: Optional[str],
-               on_progress: Optional[ProgressCallback]) -> ConvertResult:
+               on_progress: Optional[ProgressCallback],
+               should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
         src = _require_single(paths)
-        out = pdf_ops.rotate_pdf(src, angle, output_dir, on_progress)
+        out = pdf_ops.rotate_pdf(src, angle, output_dir, on_progress, should_cancel)
         return _result_single(out, f"✔ PDF 页面已旋转 {angle}°")
 
     return runner
 
 
 def _run_pdf_to_markdown(paths: list[str], output_dir: Optional[str],
-                         on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                         on_progress: Optional[ProgressCallback],
+                         should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
     out = pdf_ops.pdf_to_markdown(src, output_dir, on_progress)
     return _result_single(out, "✔ PDF 已导出为 Markdown")
 
 
 def _run_pdf_to_json(paths: list[str], output_dir: Optional[str],
-                     on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                     on_progress: Optional[ProgressCallback],
+                     should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
     out = pdf_ops.pdf_to_json(src, output_dir, on_progress)
     return _result_single(out, "✔ PDF 已导出为 JSON")
 
 
 def _run_pdf_to_svg(paths: list[str], output_dir: Optional[str],
-                    on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                    on_progress: Optional[ProgressCallback],
+                    should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
-    outs = pdf_ops.pdf_to_svg(src, output_dir, on_progress)
+    outs = pdf_ops.pdf_to_svg(src, output_dir, on_progress, should_cancel)
     return _result_from_list(outs, f"✔ PDF 已导出为 {len(outs)} 个 SVG 矢量图")
 
 
 def _run_table(target_ext: str):
     def runner(paths: list[str], output_dir: Optional[str],
-               on_progress: Optional[ProgressCallback]) -> ConvertResult:
+               on_progress: Optional[ProgressCallback],
+               should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
         src = _require_single(paths)
         out = data_ops.convert_table(src, target_ext, output_dir, on_progress)
         return _result_single(out, "✔ 表格已转换")
@@ -148,43 +160,49 @@ def _run_table(target_ext: str):
 
 
 def _run_md_to_html(paths: list[str], output_dir: Optional[str],
-                    on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                    on_progress: Optional[ProgressCallback],
+                    should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
     out = data_ops.markdown_to_html(src, output_dir, on_progress)
     return _result_single(out, "✔ Markdown 已转为 HTML")
 
 
 def _run_docx_to_html(paths: list[str], output_dir: Optional[str],
-                      on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                      on_progress: Optional[ProgressCallback],
+                      should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
     out = data_ops.docx_to_html(src, output_dir, on_progress)
     return _result_single(out, "✔ Word 已转为 HTML")
 
 
 def _run_txt_to_html(paths: list[str], output_dir: Optional[str],
-                     on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                     on_progress: Optional[ProgressCallback],
+                     should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
     out = data_ops.plain_text_to_html(src, output_dir, on_progress)
     return _result_single(out, "✔ 文本已转为 HTML 网页")
 
 
 def _run_html_to_text(paths: list[str], output_dir: Optional[str],
-                      on_progress: Optional[ProgressCallback]) -> ConvertResult:
+                      on_progress: Optional[ProgressCallback],
+                      should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
     src = _require_single(paths)
     out = data_ops.html_to_text(src, output_dir, on_progress)
     return _result_single(out, "✔ HTML 已提取为纯文本")
 
 
 def _run_text_to_docx(paths: list[str], output_dir: Optional[str],
-                      on_progress: Optional[ProgressCallback]) -> ConvertResult:
-    outs = convert.text_to_docx(paths, output_dir, on_progress)
+                      on_progress: Optional[ProgressCallback],
+                      should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
+    outs = convert.text_to_docx(paths, output_dir, on_progress, should_cancel)
     return _result_from_list(outs, f"✔ 已生成 {len(outs)} 个 Word 文档")
 
 
 def _run_docx_to_text(fmt: str):
     def runner(paths: list[str], output_dir: Optional[str],
-               on_progress: Optional[ProgressCallback]) -> ConvertResult:
-        outs = convert.docx_to_text(paths, fmt, output_dir, on_progress)
+               on_progress: Optional[ProgressCallback],
+               should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
+        outs = convert.docx_to_text(paths, fmt, output_dir, on_progress, should_cancel)
         return _result_from_list(outs, f"✔ 已导出 {len(outs)} 个文本文件")
 
     return runner

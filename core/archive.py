@@ -15,6 +15,8 @@ import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
+from .errors import CancelCheck, check_cancel
+
 # 进度回调签名：(已处理数量, 总数量, 当前处理项名称)
 ProgressCallback = Callable[[int, int, str], None]
 
@@ -25,6 +27,11 @@ _MASK_UTF_FILENAME = 0x800
 _TAR_SUFFIXES = (
     ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz",
 )
+
+# 解压安全上限（防解压炸弹）：条目数量、单条目解压后大小、累计解压后总大小。
+MAX_EXTRACT_ENTRIES = 10_000
+MAX_EXTRACT_SINGLE_BYTES = 500 * 1024 ** 3   # 500 MB
+MAX_EXTRACT_TOTAL_BYTES = 2 * 1024 ** 3      # 2 GB
 
 
 class ArchiveError(Exception):
@@ -40,6 +47,28 @@ def human_size(num: int) -> str:
         if num < 1024:
             return f"{num:.1f} {unit}"
     return f"{num:.1f} TB"
+
+
+def _check_member_limits(
+    index: int, size: int, total_uncompressed: int
+) -> int:
+    """逐条校验解压炸弹阈值，返回累加后的累计解压大小；超限抛 :class:`ArchiveError`。"""
+    if index > MAX_EXTRACT_ENTRIES:
+        raise ArchiveError(
+            f"压缩包条目数量超过安全上限（{MAX_EXTRACT_ENTRIES} 个），已拒绝解压。"
+        )
+    if size > MAX_EXTRACT_SINGLE_BYTES:
+        raise ArchiveError(
+            f"单个文件解压后超过安全上限"
+            f"（{human_size(MAX_EXTRACT_SINGLE_BYTES)}），已拒绝解压。"
+        )
+    new_total = total_uncompressed + size
+    if new_total > MAX_EXTRACT_TOTAL_BYTES:
+        raise ArchiveError(
+            f"解压后总大小超过安全上限"
+            f"（{human_size(MAX_EXTRACT_TOTAL_BYTES)}），已拒绝解压。"
+        )
+    return new_total
 
 
 def _unique_path(target: Path) -> Path:
@@ -77,7 +106,7 @@ def _collect_entries(
     for raw in inputs:
         root = Path(raw)
         if not root.exists():
-            raise ArchiveError(f"路径不存在或已被删除：{raw}")
+            raise ArchiveError(f"路径不存在或已被删除：{root.name}")
         if root.is_file():
             if root not in seen and root.resolve() != exclude:
                 seen.add(root)
@@ -90,7 +119,7 @@ def _collect_entries(
                     seen.add(child)
                     entries.append((child, root))
         else:
-            raise ArchiveError(f"不支持的路径类型：{raw}")
+            raise ArchiveError(f"不支持的路径类型：{root.name}")
 
     if not entries:
         raise ArchiveError("没有可压缩的文件。")
@@ -115,6 +144,7 @@ def compress(
     inputs: list[str],
     output_zip: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> str:
     """
     把多个文件 / 文件夹打包成一个 ZIP。
@@ -151,6 +181,7 @@ def compress(
             zip_path, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
         ) as zf:
             for index, (file, root) in enumerate(entries, start=1):
+                check_cancel(should_cancel)
                 zf.write(file, arcname=_arcname(file, root))
                 if on_progress:
                     on_progress(index, total, file.name)
@@ -222,6 +253,7 @@ def extract(
     zip_path: str,
     dest_dir: str,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     解压 zip 到指定目录。
@@ -238,7 +270,7 @@ def extract(
     """
     src = Path(zip_path)
     if not src.is_file():
-        raise ArchiveError(f"压缩包不存在或已被删除：{zip_path}")
+        raise ArchiveError(f"压缩包不存在或已被删除：{src.name}")
     try:
         zf = zipfile.ZipFile(src)
     except zipfile.BadZipFile as exc:
@@ -252,9 +284,19 @@ def extract(
     extracted: list[str] = []
     members = zf.infolist()
     total = len(members)
+    if total > MAX_EXTRACT_ENTRIES:
+        raise ArchiveError(
+            f"压缩包条目数量超过安全上限（{MAX_EXTRACT_ENTRIES} 个），已拒绝解压。"
+        )
+    total_uncompressed = 0
 
     try:
         for index, member in enumerate(members, start=1):
+            check_cancel(should_cancel)
+            # 解压炸弹防护：条目数 / 单文件大小 / 累计总大小逐条校验
+            total_uncompressed = _check_member_limits(
+                index, member.file_size, total_uncompressed
+            )
             # Zip Slip 防护：解析成员落点并确认位于 dest 之内
             member_path = (dest / member.filename).resolve()
             try:
@@ -282,6 +324,7 @@ def extract_tar(
     tar_path: str,
     dest_dir: str,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> list[str]:
     """
     解压 tar / tar.gz / tar.bz2 / tar.xz 归档到指定目录。
@@ -298,7 +341,7 @@ def extract_tar(
     """
     src = Path(tar_path)
     if not src.is_file():
-        raise ArchiveError(f"压缩包不存在或已被删除：{tar_path}")
+        raise ArchiveError(f"压缩包不存在或已被删除：{src.name}")
     try:
         tf = tarfile.open(src, mode="r:*")
     except (tarfile.ReadError, OSError, EOFError) as exc:
@@ -310,9 +353,19 @@ def extract_tar(
     extracted: list[str] = []
     members = tf.getmembers()
     total = len(members)
+    if total > MAX_EXTRACT_ENTRIES:
+        raise ArchiveError(
+            f"压缩包条目数量超过安全上限（{MAX_EXTRACT_ENTRIES} 个），已拒绝解压。"
+        )
+    total_uncompressed = 0
 
     try:
         for index, member in enumerate(members, start=1):
+            check_cancel(should_cancel)
+            # 解压炸弹防护：条目数 / 单文件大小 / 累计总大小逐条校验
+            total_uncompressed = _check_member_limits(
+                index, member.size, total_uncompressed
+            )
             # 越界防护：解析成员落点并确认位于 dest 之内
             member_path = (dest / member.name).resolve()
             try:

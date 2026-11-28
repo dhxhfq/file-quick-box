@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import archive  # noqa: E402
+from core.errors import TaskCanceledError  # noqa: E402
 
 
 class TestArchive(unittest.TestCase):
@@ -108,6 +109,50 @@ class TestArchive(unittest.TestCase):
         """不存在的路径应抛出友好的业务错误。"""
         with self.assertRaises(archive.ArchiveError):
             archive.compress([str(self.tmp / "no_such_path")])
+
+    def test_extract_rejects_too_many_entries(self) -> None:
+        """条目数量超过安全上限的压缩包必须被拒绝解压。"""
+        zip_path = archive.compress([str(self.src)])
+        old = archive.MAX_EXTRACT_ENTRIES
+        archive.MAX_EXTRACT_ENTRIES = 1
+        try:
+            with self.assertRaises(archive.ArchiveError):
+                archive.extract(zip_path, str(self.tmp / "out_many"))
+        finally:
+            archive.MAX_EXTRACT_ENTRIES = old
+
+    def test_extract_rejects_oversized_member(self) -> None:
+        """单个条目解压后大小超过上限必须被拒绝（解压炸弹防护）。"""
+        big = self.tmp / "big.bin"
+        big.write_bytes(b"x" * 100)
+        zip_path = archive.compress([str(big)])
+        old = archive.MAX_EXTRACT_SINGLE_BYTES
+        archive.MAX_EXTRACT_SINGLE_BYTES = 10
+        try:
+            with self.assertRaises(archive.ArchiveError):
+                archive.extract(zip_path, str(self.tmp / "out_big"))
+        finally:
+            archive.MAX_EXTRACT_SINGLE_BYTES = old
+
+    def test_extract_rejects_total_size_overflow(self) -> None:
+        """累计解压后总大小超过上限必须被拒绝。"""
+        f1 = self.tmp / "p1.txt"
+        f2 = self.tmp / "p2.txt"
+        f1.write_text("x" * 8, encoding="utf-8")
+        f2.write_text("x" * 8, encoding="utf-8")
+        zip_path = archive.compress([str(f1), str(f2)])
+        old = archive.MAX_EXTRACT_TOTAL_BYTES
+        archive.MAX_EXTRACT_TOTAL_BYTES = 10
+        try:
+            with self.assertRaises(archive.ArchiveError):
+                archive.extract(zip_path, str(self.tmp / "out_total"))
+        finally:
+            archive.MAX_EXTRACT_TOTAL_BYTES = old
+
+    def test_compress_canceled(self) -> None:
+        """取消回调置位时，压缩循环应在检查点中断并抛取消异常。"""
+        with self.assertRaises(TaskCanceledError):
+            archive.compress([str(self.src)], should_cancel=lambda: True)
 
 
 class TestTarExtract(unittest.TestCase):
