@@ -12,7 +12,7 @@
 
 #define MyAppName "FileQuickBox"
 #define MyAppVersion "1.0.0"
-#define MyAppPublisher "Deng"
+#define MyAppPublisher "dhxhfq"
 #define MyAppExeName "FileQuickBox.exe"
 ; onedir 打包产物目录（相对本脚本所在的 installer\ 目录）
 #define SourceDir "..\dist\FileQuickBox"
@@ -28,7 +28,7 @@ AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 VersionInfoVersion={#MyAppVersion}
 VersionInfoCompany={#MyAppPublisher}
-VersionInfoCopyright=Copyright (C) 2026 Deng
+VersionInfoCopyright=Copyright (C) 2026 dhxhfq
 
 ; 默认仅为当前用户安装（免管理员 UAC），安装时仍可在向导里切换所有用户。
 PrivilegesRequired=lowest

@@ -11,6 +11,8 @@
 > 本项目用于练习 Vibe Coding 完整开发流程：需求拆解 → 技术选型 → 核心模块 → 界面集成 → 测试 → 打包 → 开源发布。
 >
 > 完整的[转换格式矩阵、候选方向与安全 / 许可边界见 MATRIX.md](MATRIX.md)。
+>
+> 源码仓库：<https://github.com/dhxhfq/file-quick-box>
 
 ## ✨ 功能
 

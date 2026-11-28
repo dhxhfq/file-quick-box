@@ -1,6 +1,6 @@
 """
 FileQuickBox - 桌面端轻量文件快捷工具。
-Copyright (C) 2026 Deng
+Copyright (C) 2026 dhxhfq
 SPDX-License-Identifier: AGPL-3.0
 
 功能范围：
@@ -32,9 +32,9 @@ from core.converters import REGISTRY
 # ---------- 版权与协议信息（GNU AGPL-3.0）----------
 # 发布到 GitHub 后把 SOURCE_URL 填成仓库地址，便于按 AGPL-3.0 向分发对象提供对应源码；
 # 留空时，弹窗会提示源码随项目仓库 / 随附 LICENSE 提供。
-AUTHOR = "Deng"
+AUTHOR = "dhxhfq"
 COPYRIGHT_YEAR = 2026
-SOURCE_URL = ""
+SOURCE_URL = "https://github.com/dhxhfq/file-quick-box"
 LICENSE_NAME = "GNU AGPL-3.0"
 
 # 界面标题栏 logo：64px PNG 转 base64 内嵌，避免打包后外部资源路径缺失导致裂图。
