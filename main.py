@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0
 - 图片格式互转、多图合并 PDF、PDF 逐页转图片；
 - 文本 / Markdown ↔ Word、PDF 提取文字 / Markdown / JSON；
 - PDF 合并 / 拆分 / 旋转；CSV / XLSX / JSON 表格互转；Markdown / Word → HTML；
+- 批量重命名与 SHA-256 / SHA-1 / MD5 文件哈希；
 - 转换能力由 ``core.converters`` 注册表统一调度，新增格式无需改动本界面；
 - 子线程处理，界面不卡死；实时进度与友好的成功 / 失败提示；
 - 已失效（被删除 / 移动）的条目会被标记并在操作时跳过，可定位所在目录。
@@ -26,7 +27,7 @@ from typing import Optional
 
 import flet as ft
 
-from core import archive, convert
+from core import archive, convert, file_ops
 from core.converters import REGISTRY
 from core.errors import TaskCanceledError
 
@@ -345,6 +346,169 @@ def main(page: ft.Page):
         convert_btn.disabled = not usable or busy["running"]
         target_dropdown.disabled = not usable or busy["running"]
 
+    def _set_tools_status(
+        message: str, color: str = ft.Colors.ON_SURFACE
+    ) -> None:
+        tools_status.value = message
+        tools_status.color = color
+        page.update()
+
+    def _request_tools_cancel(_):
+        """弹窗内取消当前文件工具任务。"""
+        if busy["running"] and not cancel["requested"]:
+            cancel["requested"] = True
+            message = "正在取消…"
+            status_text.value = message
+            status_text.color = ft.Colors.ORANGE
+            _set_tools_status(message, ft.Colors.ORANGE)
+
+    def _open_file_tools(_):
+        if busy["running"]:
+            return
+        if not tools_dialog.open:
+            page.open(tools_dialog)
+
+    def _close_file_tools(_):
+        if busy["running"]:
+            _set_tools_status("任务正在运行，请等待完成或先取消。", ft.Colors.ORANGE)
+            return
+        page.close(tools_dialog)
+
+    def _copy_tools_result(_):
+        value = tools_result.value or ""
+        if not value:
+            _set_tools_status("暂无可复制的结果。", ft.Colors.ORANGE)
+            return
+        try:
+            page.set_clipboard(value)
+        except Exception as exc:
+            _set_tools_status(f"复制失败：{exc}", ft.Colors.RED)
+            return
+        _set_tools_status("已复制到剪贴板。", ft.Colors.GREEN)
+
+    def _update_tools_progress(done: int, total: int, name: str) -> None:
+        tools_progress.value = done / total if total else 0
+        tools_status.value = f"正在处理 {done}/{total}：{name}"
+        tools_status.color = ft.Colors.ON_SURFACE
+        page.update()
+
+    def _run_batch_rename():
+        if busy["running"]:
+            return
+        busy["running"] = True
+        cancel["requested"] = False
+        _set_buttons_enabled(False)
+        tools_progress.visible = True
+        tools_progress.value = 0
+        tools_result.value = ""
+        tools_copy_btn.disabled = True
+        _set_tools_status("准备重命名…", ft.Colors.OUTLINE)
+        try:
+            alive = _guard_existing()
+            try:
+                start_index = int((rename_start.value or "").strip())
+            except ValueError as exc:
+                raise file_ops.FileOpError("起始序号必须是整数。") from exc
+            pattern = rename_pattern.value or ""
+            results = file_ops.batch_rename(
+                [str(item["path"]) for item in alive],
+                pattern,
+                start_index,
+                on_progress=_update_tools_progress,
+                should_cancel=lambda: cancel["requested"],
+            )
+            if not results:
+                _set_tools_status("模板未改变任何文件名。", ft.Colors.ORANGE)
+                return
+
+            rename_map = {
+                os.path.normcase(os.path.abspath(item.old_path)): item.new_path
+                for item in results
+            }
+            for item in selected:
+                key = os.path.normcase(os.path.abspath(str(item["path"])))
+                new_path = rename_map.get(key)
+                if new_path:
+                    item["path"] = new_path
+                    item["name"] = Path(new_path).name
+
+            tools_result.value = "\n".join(
+                f"{Path(item.old_path).name} → {Path(item.new_path).name}"
+                for item in results
+            )
+            tools_copy_btn.disabled = False
+            _set_tools_status(
+                f"✔ 已重命名 {len(results)} 个条目。", ft.Colors.GREEN
+            )
+            last_output.value = results[0].new_path
+            last_output.visible = True
+            open_btn.visible = True
+            _refresh_list()
+        except TaskCanceledError:
+            _set_tools_status("⏹ 任务已取消，文件名未改变或已恢复。", ft.Colors.ORANGE)
+        except file_ops.FileOpError as exc:
+            _set_tools_status(f"✘ {exc}", ft.Colors.RED)
+        except archive.ArchiveError as exc:
+            _set_tools_status(f"✘ {exc}", ft.Colors.RED)
+        except Exception as exc:
+            _set_tools_status(f"✘ 未知错误：{exc}", ft.Colors.RED)
+        finally:
+            busy["running"] = False
+            cancel["requested"] = False
+            _set_buttons_enabled(True)
+            tools_progress.visible = False
+            page.update()
+
+    def _run_hash_files():
+        if busy["running"]:
+            return
+        busy["running"] = True
+        cancel["requested"] = False
+        _set_buttons_enabled(False)
+        tools_progress.visible = True
+        tools_progress.value = 0
+        tools_result.value = ""
+        tools_copy_btn.disabled = True
+        _set_tools_status("准备计算哈希…", ft.Colors.OUTLINE)
+        try:
+            alive = _guard_existing()
+            algorithm = hash_algorithm.value or "sha256"
+            results = file_ops.hash_files(
+                [str(item["path"]) for item in alive],
+                algorithm,
+                on_progress=_update_tools_progress,
+                should_cancel=lambda: cancel["requested"],
+            )
+            label = file_ops.HASH_ALGORITHMS[algorithm]
+            if len(results) == 1:
+                tools_result.value = (
+                    f"{Path(results[0].path).name}\n{label}: {results[0].digest}"
+                )
+            else:
+                tools_result.value = "\n".join(
+                    f"{Path(item.path).name}\t{label}\t{item.digest}"
+                    for item in results
+                )
+            tools_copy_btn.disabled = False
+            _set_tools_status(
+                f"✔ 已完成 {len(results)} 个文件的 {label} 计算。",
+                ft.Colors.GREEN,
+            )
+        except TaskCanceledError:
+            _set_tools_status("⏹ 任务已取消。", ft.Colors.ORANGE)
+        except file_ops.FileOpError as exc:
+            _set_tools_status(f"✘ {exc}", ft.Colors.RED)
+        except archive.ArchiveError as exc:
+            _set_tools_status(f"✘ {exc}", ft.Colors.RED)
+        except Exception as exc:
+            _set_tools_status(f"✘ 未知错误：{exc}", ft.Colors.RED)
+        finally:
+            busy["running"] = False
+            cancel["requested"] = False
+            _set_buttons_enabled(True)
+            tools_progress.visible = False
+            page.update()
+
     # ---------- 文件选择回调 ----------
     def on_files_picked(e: ft.FilePickerResultEvent):
         if busy["running"]:
@@ -550,13 +714,24 @@ def main(page: ft.Page):
         pick_files_btn.disabled = not enabled
         pick_dir_btn.disabled = not enabled
         clear_btn.disabled = not enabled
+        tools_btn.disabled = not enabled
         convert_btn.disabled = not enabled
         target_dropdown.disabled = not enabled
         out_pick_btn.disabled = not enabled
         out_clear_btn.disabled = not enabled
+        rename_pattern.disabled = not enabled
+        rename_start.disabled = not enabled
+        rename_btn.disabled = not enabled
+        hash_algorithm.disabled = not enabled
+        hash_btn.disabled = not enabled
         # 取消按钮仅在任务运行中出现并保持可用
         cancel_btn.visible = not enabled
         cancel_btn.disabled = False
+        tools_cancel_btn.visible = not enabled
+        tools_cancel_btn.disabled = False
+        if enabled:
+            # 任务结束后不能无条件启用转换按钮，应按当前勾选内容重新计算。
+            _refresh_convert_options()
 
     def open_output_folder(_):
         if not last_output.value:
@@ -583,6 +758,11 @@ def main(page: ft.Page):
         on_click=lambda _: dir_picker.get_directory_path(),
     )
     clear_btn = ft.TextButton("清空列表", on_click=lambda _: _remove_all())
+    tools_btn = ft.TextButton(
+        "文件工具",
+        icon=ft.Icons.BUILD_OUTLINED,
+        on_click=_open_file_tools,
+    )
 
     out_dir_text = ft.Text(
         "默认：源文件同级目录（自动命名）", size=12, expand=1,
@@ -626,6 +806,105 @@ def main(page: ft.Page):
         icon=ft.Icons.STOP_CIRCLE_OUTLINED,
         visible=False,
         on_click=_request_cancel,
+    )
+
+    rename_pattern = ft.TextField(
+        label="重命名模板",
+        value="{name}_{index:02d}",
+        dense=True,
+        helper_text="可用 {name}、{index}；文件扩展名会自动保留",
+    )
+    rename_start = ft.TextField(
+        label="起始序号",
+        value="1",
+        width=110,
+        dense=True,
+        keyboard_type=ft.KeyboardType.NUMBER,
+    )
+    rename_btn = ft.FilledButton(
+        "开始重命名",
+        icon=ft.Icons.DRIVE_FILE_RENAME_OUTLINE,
+        on_click=lambda _: page.run_thread(_run_batch_rename),
+    )
+    hash_algorithm = ft.Dropdown(
+        label="哈希算法",
+        value="sha256",
+        width=150,
+        options=[
+            ft.dropdown.Option(key, label)
+            for key, label in file_ops.HASH_ALGORITHMS.items()
+        ],
+    )
+    hash_btn = ft.FilledButton(
+        "计算哈希",
+        icon=ft.Icons.FINGERPRINT,
+        on_click=lambda _: page.run_thread(_run_hash_files),
+    )
+    tools_status = ft.Text("", size=12)
+    tools_progress = ft.ProgressBar(value=0, visible=False)
+    tools_result = ft.TextField(
+        label="处理结果",
+        multiline=True,
+        min_lines=4,
+        max_lines=8,
+        read_only=True,
+    )
+    tools_copy_btn = ft.TextButton(
+        "复制结果",
+        icon=ft.Icons.CONTENT_COPY,
+        disabled=True,
+        on_click=_copy_tools_result,
+    )
+    tools_cancel_btn = ft.TextButton(
+        "取消任务",
+        icon=ft.Icons.STOP_CIRCLE_OUTLINED,
+        visible=False,
+        on_click=_request_tools_cancel,
+    )
+
+    tools_dialog = ft.AlertDialog(
+        modal=True,
+        scrollable=True,
+        title=ft.Text("文件工具"),
+        content=ft.Container(
+            width=410,
+            content=ft.Column(
+                controls=[
+                    ft.Text(
+                        "仅处理当前勾选且仍存在的文件或文件夹。",
+                        size=12,
+                        color=ft.Colors.OUTLINE,
+                    ),
+                    ft.Text("批量重命名", size=14, weight=ft.FontWeight.W_600),
+                    rename_pattern,
+                    ft.Row(
+                        controls=[rename_start, rename_btn],
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    ft.Divider(height=1),
+                    ft.Text("文件哈希", size=14, weight=ft.FontWeight.W_600),
+                    ft.Row(
+                        controls=[hash_algorithm, hash_btn],
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    tools_result,
+                    ft.Row(
+                        controls=[tools_copy_btn],
+                        alignment=ft.MainAxisAlignment.END,
+                    ),
+                    tools_progress,
+                    tools_status,
+                ],
+                tight=True,
+                spacing=10,
+            ),
+        ),
+        actions=[
+            tools_cancel_btn,
+            ft.TextButton("关闭", on_click=_close_file_tools),
+        ],
     )
 
     last_output = ft.Text("", size=12, color=ft.Colors.OUTLINE, visible=False,
@@ -677,7 +956,7 @@ def main(page: ft.Page):
         ft.Row(controls=[
             ft.Row(controls=[select_all_cb, count_text], spacing=8,
                    vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            clear_btn,
+            ft.Row(controls=[tools_btn, clear_btn], spacing=0),
         ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
         ft.Container(content=file_list, expand=1,
                      border=ft.border.all(1, ft.Colors.OUTLINE_VARIANT),

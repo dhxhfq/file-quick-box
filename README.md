@@ -52,6 +52,13 @@
 - 表格写出做公式注入转义；Markdown / Word 转 HTML 按白名单过滤危险标签与脚本链接；错误提示只显示文件名，不暴露本机目录结构
 - 纯本地处理，文件不上传、无需联网、不注册账号
 
+### 文件维护
+
+- 批量重命名支持 `{name}` / `{index}` 模板与 `{index:02d}` 补零序号，文件扩展名自动保留
+- 重命名前统一校验目标路径，已存在时拒绝覆盖；先改临时名再落最终名，中途失败会尽力恢复原名
+- 支持 SHA-256 / SHA-1 / MD5 哈希计算，按 1MB 分块流式读取，大文件不会整体载入内存
+- 哈希与重命名结果可一键复制；处理期间显示进度并支持取消
+
 ## 📸 界面预览
 
 ![界面预览](assets/screenshot.png)
@@ -61,6 +68,7 @@
 - **语言**：Python 3.11+
 - **界面框架**：[Flet](https://flet.dev/) 0.28（命令式 API，跨平台桌面客户端）
 - **压缩 / 解压**：Python 标准库 `zipfile`，无第三方二进制依赖
+- **文件维护**：Python 标准库 `pathlib` / `hashlib`，支持安全批量重命名与文件哈希
 - **图片处理**：[Pillow](https://pillow.readthedocs.io/)（格式互转、多图合并 PDF）
 - **PDF 渲染 / 导出**：[PyMuPDF](https://pymupdf.readthedocs.io/)（PDF 转图片、提取文字 / Markdown / JSON）；[pypdf](https://pypdf.readthedocs.io/)（合并 / 拆分 / 旋转）
 - **文档处理**：[python-docx](https://python-docx.readthedocs.io/)（文本 ↔ Word）、[mammoth](https://pypi.org/project/mammoth/)（Word → HTML）
@@ -77,6 +85,7 @@ file-quick-box/
 │   ├── convert.py          # 图片 / PDF / 文档转换核心逻辑（与界面解耦，可单独测试）
 │   ├── pdf_ops.py           # PDF 合并 / 拆分 / 旋转、PDF→Markdown/JSON
 │   ├── data_ops.py          # 表格 CSV/XLSX/JSON 互转、Markdown/Word→HTML
+│   ├── file_ops.py          # 批量重命名与 SHA-256 / SHA-1 / MD5 哈希
 │   ├── errors.py            # 跨模块任务取消异常与检查辅助
 │   └── converters/          # 转换器注册表：条目声明、调度与内置注册
 │       ├── base.py          #   Converter / ConvertResult 抽象
@@ -88,6 +97,7 @@ file-quick-box/
 │   ├── test_doc_convert.py   # 文本 / Word / PDF 文字提取自动化测试
 │   ├── test_pdf_ops.py       # PDF 合并 / 拆分 / 旋转 / 导出测试
 │   ├── test_data_ops.py      # 表格 / Markdown / HTML 互转测试
+│   ├── test_file_ops.py      # 批量重命名 / 冲突与回滚 / 文件哈希测试
 │   └── test_registry.py      # 注册表归类、过滤与调度测试
 ├── assets/                  # 图标、截图等静态资源
 ├── installer/               # Inno Setup 安装脚本与简中语言文件
@@ -186,7 +196,7 @@ winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 
 - [ ] 文件 / 文件夹拖拽进窗口（系统文件拖放；Flet 0.28 仅提供控件间拖放、未暴露系统文件拖放事件，需框架升级或引入原生 Flutter 插件，当前暂不支持）
 - [x] 转换 / 压缩输出目录自定义选择（默认源文件同级，可改为指定文件夹）
-- [ ] 批量重命名、文件哈希计算
+- [x] 批量重命名、文件哈希计算（标准库，防覆盖与失败回滚）
 - [ ] 音视频转码（需内置或检测 FFmpeg）
 - [ ] 最小化到系统托盘
 
