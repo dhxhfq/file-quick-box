@@ -153,7 +153,9 @@ def _run_table(target_ext: str):
                on_progress: Optional[ProgressCallback],
                should_cancel: Optional[CancelCheck] = None) -> ConvertResult:
         src = _require_single(paths)
-        out = data_ops.convert_table(src, target_ext, output_dir, on_progress)
+        out = data_ops.convert_table(
+            src, target_ext, output_dir, on_progress, should_cancel
+        )
         return _result_single(out, "✔ 表格已转换")
 
     return runner
@@ -392,6 +394,38 @@ def register_builtins() -> None:
     REGISTRY.register(Converter(
         key="json:tsv", label="JSON 转成 TSV", category="data",
         match=data_ops.is_json, run=_run_table(".tsv"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="csv:xml", label="CSV 转成 XML 表格", category="data",
+        match=data_ops.is_csv, run=_run_table(".xml"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="tsv:xml", label="TSV 转成 XML 表格", category="data",
+        match=data_ops.is_tsv, run=_run_table(".xml"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="xlsx:xml", label="Excel 转成 XML 表格", category="data",
+        match=data_ops.is_xlsx, run=_run_table(".xml"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="json:xml", label="JSON 转成 XML 表格", category="data",
+        match=data_ops.is_json, run=_run_table(".xml"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="xml:csv", label="XML 表格转成 CSV", category="data",
+        match=data_ops.is_xml, run=_run_table(".csv"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="xml:tsv", label="XML 表格转成 TSV", category="data",
+        match=data_ops.is_xml, run=_run_table(".tsv"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="xml:xlsx", label="XML 表格转成 Excel", category="data",
+        match=data_ops.is_xml, run=_run_table(".xlsx"), single=True,
+    ))
+    REGISTRY.register(Converter(
+        key="xml:json", label="XML 表格转成 JSON", category="data",
+        match=data_ops.is_xml, run=_run_table(".json"), single=True,
     ))
 
     # Word 类别

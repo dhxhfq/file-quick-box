@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import tempfile
@@ -25,6 +26,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.converters import REGISTRY, Converter, ConvertResult, Registry  # noqa: E402
+from core.errors import TaskCanceledError  # noqa: E402
 
 
 def _make_image(path: Path) -> None:
@@ -51,6 +53,11 @@ class TestBuiltinRegistry(unittest.TestCase):
         self.md.write_text("# 标题\n正文", encoding="utf-8")
         self.csv = self.tmp / "data.csv"
         self.csv.write_text("name,age\nAda,30\n", encoding="utf-8")
+        self.xml = self.tmp / "data.xml"
+        self.xml.write_text(
+            '<table><row><cell name="name">Ada</cell><cell name="age">30</cell></row></table>',
+            encoding="utf-8",
+        )
         self.docx = self.tmp / "doc.docx"
         _make_docx(self.docx, ["段落"])
         self.pdf = self.tmp / "text.pdf"
@@ -73,12 +80,15 @@ class TestBuiltinRegistry(unittest.TestCase):
     def test_builtins_registered(self) -> None:
         """内置条目应全部注册，且 key 唯一。"""
         keys = [c.key for c in REGISTRY.all()]
+        self.assertEqual(len(keys), 52)
         self.assertEqual(len(keys), len(set(keys)))
         for expected in ("img:PNG", "img:PDF", "img:AVIF", "img:ICO",
                           "img:TGA", "img:PCX", "img:PPM", "img:QOI",
                           "pdf:PNG", "pdf:TXT", "pdf:MERGE", "pdf:MD", "pdf:SVG",
                           "txt:DOCX", "txt:HTML", "html:TXT", "md:HTML",
                           "csv:xlsx", "csv:tsv", "tsv:json", "xlsx:tsv", "json:tsv",
+                          "csv:xml", "tsv:xml", "xlsx:xml", "json:xml",
+                          "xml:csv", "xml:tsv", "xml:xlsx", "xml:json",
                           "docx:TXT", "docx:MD", "docx:HTML"):
             self.assertIn(expected, keys)
 
@@ -114,6 +124,12 @@ class TestBuiltinRegistry(unittest.TestCase):
         convs, status = REGISTRY.options_for([str(self.csv)])
         self.assertEqual(status, "ok")
         self.assertEqual(convs[0].category, "data")
+
+        convs, status = REGISTRY.options_for([str(self.xml)])
+        self.assertEqual(status, "ok")
+        self.assertTrue({"xml:csv", "xml:tsv", "xml:xlsx", "xml:json"}.issubset(
+            {converter.key for converter in convs}
+        ))
 
         convs, status = REGISTRY.options_for([str(self.docx)])
         self.assertEqual(status, "ok")
@@ -154,6 +170,17 @@ class TestBuiltinRegistry(unittest.TestCase):
         converter = REGISTRY.get("pdf:TXT")
         result = converter.run([str(self.pdf)], None, None)
         self.assertTrue(Path(result.open_target).is_file())
+
+    def test_xml_converter_runs_via_registry(self) -> None:
+        converter = REGISTRY.get("xml:json")
+        result = converter.run([str(self.xml)], None, None)
+        data = json.loads(Path(result.open_target).read_text(encoding="utf-8"))
+        self.assertEqual(data, [{"name": "Ada", "age": "30"}])
+
+    def test_table_converter_forwards_cancel_callback(self) -> None:
+        converter = REGISTRY.get("csv:xml")
+        with self.assertRaises(TaskCanceledError):
+            converter.run([str(self.csv)], None, None, lambda: True)
 
     def test_resolve_single_path(self) -> None:
         """未指定目录时返回 None 走默认；指定目录时拼出文件路径并自动建目录。"""

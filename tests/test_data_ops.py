@@ -1,7 +1,7 @@
 """
 表格数据与标记语言互转的自动化测试（unittest）。
 
-覆盖：CSV / XLSX / JSON 互转、Markdown→HTML、Word→HTML，以及非法输入兜底。
+覆盖：CSV / TSV / XLSX / JSON / XML 表格互转、Markdown→HTML、Word→HTML，以及非法输入兜底。
 
 运行方式（项目根目录）：
     python -m unittest discover -s tests -v
@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import data_ops  # noqa: E402
+from core.errors import TaskCanceledError  # noqa: E402
 
 
 class TestTableConvert(unittest.TestCase):
@@ -99,6 +100,110 @@ class TestTableConvert(unittest.TestCase):
         data = json.loads(Path(out).read_text(encoding="utf-8"))
         self.assertEqual(len(data), 2)
         self.assertEqual(data[0]["age"], "30")
+
+    def test_csv_xml_roundtrip_escapes_xml_text(self) -> None:
+        src = self.tmp / "xml_roundtrip.csv"
+        with open(src, "w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["name", "note"])
+            writer.writerow(["A&B", '<item> "quoted"'])
+            writer.writerow(["space", "   "])
+
+        xml_path = data_ops.convert_table(str(src), ".xml")
+        xml_text = Path(xml_path).read_text(encoding="utf-8")
+        self.assertIn("A&amp;B", xml_text)
+        self.assertIn("&lt;item&gt;", xml_text)
+
+        csv_path = data_ops.convert_table(xml_path, ".csv")
+        with open(csv_path, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(
+            rows,
+            [
+                {"name": "A&B", "note": '<item> "quoted"'},
+                {"name": "space", "note": "   "},
+            ],
+        )
+
+    def test_xml_to_json_formula_injection_is_escaped(self) -> None:
+        src = self.tmp / "formula.xml"
+        src.write_text(
+            '<table><row><cell name="=header">=1+1</cell></row></table>',
+            encoding="utf-8",
+        )
+
+        out = data_ops.convert_table(str(src), ".json")
+
+        self.assertEqual(
+            json.loads(Path(out).read_text(encoding="utf-8")),
+            [{"'=header": "'=1+1"}],
+        )
+
+    def test_json_output_formula_injection_is_escaped(self) -> None:
+        src = self.tmp / "formula.csv"
+        src.write_text("@header\n+1+1\n", encoding="utf-8-sig")
+
+        out = data_ops.convert_table(str(src), ".json")
+
+        self.assertEqual(
+            json.loads(Path(out).read_text(encoding="utf-8")),
+            [{"'@header": "'+1+1"}],
+        )
+
+    def test_formula_escaped_column_name_collision_is_rejected(self) -> None:
+        src = self.tmp / "duplicate_header.csv"
+        src.write_text('"=name","\'=name"\na,b\n', encoding="utf-8-sig")
+
+        with self.assertRaisesRegex(data_ops.ConvertError, "重复列名"):
+            data_ops.convert_table(str(src), ".xlsx")
+
+    def test_xml_rejects_invalid_schema_and_entity_declarations(self) -> None:
+        invalid_inputs = {
+            "wrong_root.xml": "<records><row /></records>",
+            "unknown_cell.xml": "<table><row><value>1</value></row></table>",
+            "entity.xml": (
+                '<!DOCTYPE table [<!ENTITY x "expanded">]>'
+                '<table><row><cell name="note">&x;</cell></row></table>'
+            ),
+        }
+        for name, content in invalid_inputs.items():
+            with self.subTest(name=name):
+                src = self.tmp / name
+                src.write_text(content, encoding="utf-8")
+                with self.assertRaises(data_ops.ConvertError):
+                    data_ops.convert_table(str(src), ".csv")
+
+    def test_table_conversion_checks_cancellation_during_rows(self) -> None:
+        src = self.tmp / "many_rows.csv"
+        src.write_text("value\n1\n2\n3\n", encoding="utf-8-sig")
+        calls = 0
+
+        def should_cancel() -> bool:
+            nonlocal calls
+            calls += 1
+            return calls >= 3
+
+        with self.assertRaises(TaskCanceledError):
+            data_ops.convert_table(str(src), ".xml", should_cancel=should_cancel)
+
+    def test_cancelled_table_write_removes_partial_output(self) -> None:
+        src = self.tmp / "many_rows.csv"
+        src.write_text("value\n1\n2\n3\n", encoding="utf-8-sig")
+        output_dir = self.tmp / "cancelled_output"
+        calls = 0
+
+        def should_cancel() -> bool:
+            nonlocal calls
+            calls += 1
+            return calls >= 7
+
+        with self.assertRaises(TaskCanceledError):
+            data_ops.convert_table(
+                str(src), ".tsv", str(output_dir), should_cancel=should_cancel
+            )
+
+        self.assertEqual(list(output_dir.iterdir()), [])
+        self.assertTrue(src.is_file())
 
     def test_xlsx_to_json(self) -> None:
         out = data_ops.convert_table(str(self.xlsx), ".json")

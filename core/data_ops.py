@@ -1,7 +1,7 @@
 """
 表格数据与标记语言互转（纯离线、可打包进 exe）。
 
-- 表格：CSV / XLSX / JSON 三者互转，中间表示为 ``list[dict]``（首行表头）；
+- 表格：CSV / TSV / XLSX / JSON 与简单 XML 表格互转，中间表示为 ``list[dict]``；
 - Markdown → HTML；
 - Word（.docx）→ HTML（语义级干净 HTML，不还原视觉样式）。
 
@@ -13,15 +13,18 @@ from __future__ import annotations
 import csv
 import html as html_lib
 import json
+import re
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Optional
 
 from .convert import ConvertError, ProgressCallback, _read_text_bytes, _unique_path
+from .errors import CancelCheck, TaskCanceledError, check_cancel
 
 # 表格可识别 / 可写出的扩展名
-TABLE_INPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json"}
-TABLE_OUTPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json"}
+TABLE_INPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json", ".xml"}
+TABLE_OUTPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json", ".xml"}
 
 # HTML 文档扩展名
 HTML_SUFFIXES = {".html", ".htm"}
@@ -32,34 +35,50 @@ HTML_SUFFIXES = {".html", ".htm"}
 # --------------------------------------------------------------------------
 
 
-def _read_csv(path: Path) -> list[dict]:
+def _read_csv(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
-            return [dict(row) for row in csv.DictReader(f)]
+            rows = []
+            for row in csv.DictReader(f):
+                check_cancel(should_cancel)
+                rows.append(dict(row))
+            return rows
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise ConvertError(f"CSV 读取失败：{path.name}（{exc}）") from exc
 
 
-def _read_tsv(path: Path) -> list[dict]:
+def _read_tsv(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
-            return [dict(row) for row in csv.DictReader(f, delimiter="\t")]
+            rows = []
+            for row in csv.DictReader(f, delimiter="\t"):
+                check_cancel(should_cancel)
+                rows.append(dict(row))
+            return rows
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise ConvertError(f"TSV 读取失败：{path.name}（{exc}）") from exc
 
 
-def _read_xlsx(path: Path) -> list[dict]:
+def _read_xlsx(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
     try:
         from openpyxl import load_workbook
     except ModuleNotFoundError as exc:
         raise ConvertError("缺少表格处理依赖（openpyxl），请重新安装运行环境。") from exc
+    wb = None
     try:
         wb = load_workbook(path, read_only=True, data_only=True)
         ws = wb.active
-        rows = list(ws.iter_rows(values_only=True))
-        wb.close()
+        rows = []
+        for row in ws.iter_rows(values_only=True):
+            check_cancel(should_cancel)
+            rows.append(row)
+    except TaskCanceledError:
+        raise
     except Exception as exc:
         raise ConvertError(f"Excel 读取失败：{path.name}（{exc}）") from exc
+    finally:
+        if wb is not None:
+            wb.close()
 
     if not rows:
         return []
@@ -70,21 +89,70 @@ def _read_xlsx(path: Path) -> list[dict]:
     ]
 
 
-def _read_json(path: Path) -> list[dict]:
+def _read_json(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
     try:
+        check_cancel(should_cancel)
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ConvertError(f"JSON 读取失败：{path.name}（{exc}）") from exc
+    check_cancel(should_cancel)
     if not isinstance(data, list):
         raise ConvertError("JSON 需为对象数组（如 [{\"列\": \"值\"}]）才能转为表格。")
     return [dict(row) for row in data]
 
 
-_READERS: dict[str, Callable[[Path], list[dict]]] = {
+_XML_DECLARATION_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _read_xml(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
+    """读取 FileQuickBox 简单 XML 表格，不解析 DTD、实体或任意 XML 文档。"""
+    check_cancel(should_cancel)
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConvertError(f"XML 读取失败：{path.name}（仅支持 UTF-8 XML）") from exc
+
+    if _XML_DECLARATION_RE.search(content):
+        raise ConvertError(f"XML 读取失败：{path.name}（不支持 DTD 或实体声明）")
+    check_cancel(should_cancel)
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError as exc:
+        raise ConvertError(f"XML 读取失败：{path.name}（文件格式无效）") from exc
+
+    if root.tag != "table" or root.attrib or (root.text and root.text.strip()):
+        raise ConvertError(f"XML 格式不支持：{path.name}（需要 table 根节点）")
+    check_cancel(should_cancel)
+
+    rows: list[dict] = []
+    for row_element in root:
+        check_cancel(should_cancel)
+        if (row_element.tag != "row" or row_element.attrib
+                or (row_element.text and row_element.text.strip())):
+            raise ConvertError(f"XML 格式不支持：{path.name}（table 下仅允许 row）")
+        row: dict[str, str] = {}
+        for cell in row_element:
+            check_cancel(should_cancel)
+            if cell.tag != "cell" or set(cell.attrib) != {"name"} or len(cell) != 0:
+                raise ConvertError(
+                    f"XML 格式不支持：{path.name}（row 下需要带 name 属性的 cell）"
+                )
+            if cell.tail and cell.tail.strip():
+                raise ConvertError(f"XML 格式不支持：{path.name}（cell 之间不允许额外文本）")
+            name = cell.attrib["name"]
+            if name in row:
+                raise ConvertError(f"XML 格式无效：{path.name}（同一行含重复列名）")
+            row[name] = cell.text or ""
+        rows.append(row)
+    return rows
+
+
+_READERS: dict[str, Callable[[Path, Optional[CancelCheck]], list[dict]]] = {
     ".csv": _read_csv,
     ".tsv": _read_tsv,
     ".xlsx": _read_xlsx,
     ".json": _read_json,
+    ".xml": _read_xml,
 }
 
 
@@ -102,61 +170,110 @@ def _safe_cell(value: object) -> str:
 
 
 def _escaped_rows(rows: list[dict]) -> list[dict]:
-    """批量对一行里的每个单元格做公式注入转义（表头与数据一并处理）。"""
-    return [{h: _safe_cell(v) for h, v in row.items()} for row in rows]
+    """批量对表头和单元格做公式注入转义。"""
+    safe_rows: list[dict] = []
+    for row in rows:
+        safe_row: dict[str, str] = {}
+        for header, value in row.items():
+            safe_header = _safe_cell(header)
+            if safe_header in safe_row:
+                raise ConvertError("公式转义后出现重复列名，无法安全写出表格。")
+            safe_row[safe_header] = _safe_cell(value)
+        safe_rows.append(safe_row)
+    return safe_rows
 
 
-def _write_csv(rows: list[dict], out: Path) -> None:
-    headers = list(rows[0].keys()) if rows else []
+def _write_csv(rows: list[dict], out: Path,
+               should_cancel: Optional[CancelCheck] = None) -> None:
+    safe_rows = _escaped_rows(rows)
+    headers = list(safe_rows[0].keys()) if safe_rows else []
     try:
         with open(out, "w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=headers)
             writer.writeheader()
-            writer.writerows(_escaped_rows(rows))
+            for row in safe_rows:
+                check_cancel(should_cancel)
+                writer.writerow(row)
     except OSError as exc:
         raise ConvertError(f"CSV 写入失败：{exc}") from exc
 
 
-def _write_tsv(rows: list[dict], out: Path) -> None:
-    headers = list(rows[0].keys()) if rows else []
+def _write_tsv(rows: list[dict], out: Path,
+               should_cancel: Optional[CancelCheck] = None) -> None:
+    safe_rows = _escaped_rows(rows)
+    headers = list(safe_rows[0].keys()) if safe_rows else []
     try:
         with open(out, "w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=headers, delimiter="\t")
             writer.writeheader()
-            writer.writerows(_escaped_rows(rows))
+            for row in safe_rows:
+                check_cancel(should_cancel)
+                writer.writerow(row)
     except OSError as exc:
         raise ConvertError(f"TSV 写入失败：{exc}") from exc
 
 
-def _write_xlsx(rows: list[dict], out: Path) -> None:
+def _write_xlsx(rows: list[dict], out: Path,
+                should_cancel: Optional[CancelCheck] = None) -> None:
     try:
         from openpyxl import Workbook
     except ModuleNotFoundError as exc:
         raise ConvertError("缺少表格处理依赖（openpyxl），请重新安装运行环境。") from exc
     wb = Workbook()
     ws = wb.active
-    headers = list(rows[0].keys()) if rows else []
-    ws.append([_safe_cell(h) for h in headers])
-    for row in rows:
-        ws.append([_safe_cell(row.get(h, "")) for h in headers])
+    safe_rows = _escaped_rows(rows)
+    headers = list(safe_rows[0].keys()) if safe_rows else []
+    ws.append(headers)
+    for row in safe_rows:
+        check_cancel(should_cancel)
+        ws.append([row.get(h, "") for h in headers])
+    check_cancel(should_cancel)
     try:
         wb.save(out)
     except OSError as exc:
         raise ConvertError(f"Excel 写入失败：{exc}") from exc
 
 
-def _write_json(rows: list[dict], out: Path) -> None:
+def _write_json(rows: list[dict], out: Path,
+                should_cancel: Optional[CancelCheck] = None) -> None:
     try:
-        out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        check_cancel(should_cancel)
+        out.write_text(
+            json.dumps(_escaped_rows(rows), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        check_cancel(should_cancel)
     except OSError as exc:
         raise ConvertError(f"JSON 写入失败：{exc}") from exc
 
 
-_WRITERS: dict[str, Callable[[list[dict], Path], None]] = {
+def _write_xml(rows: list[dict], out: Path,
+               should_cancel: Optional[CancelCheck] = None) -> None:
+    """写出仅含 table / row / cell 的 UTF-8 XML，ElementTree 负责转义文本。"""
+    root = ET.Element("table")
+    for row in rows:
+        check_cancel(should_cancel)
+        row_element = ET.SubElement(root, "row")
+        for name, value in row.items():
+            check_cancel(should_cancel)
+            cell = ET.SubElement(row_element, "cell", {"name": str(name)})
+            cell.text = "" if value is None else str(value)
+
+    tree = ET.ElementTree(root)
+    try:
+        check_cancel(should_cancel)
+        tree.write(out, encoding="utf-8", xml_declaration=True)
+        check_cancel(should_cancel)
+    except OSError as exc:
+        raise ConvertError(f"XML 写入失败：{out.name}") from exc
+
+
+_WRITERS: dict[str, Callable[[list[dict], Path, Optional[CancelCheck]], None]] = {
     ".csv": _write_csv,
     ".tsv": _write_tsv,
     ".xlsx": _write_xlsx,
     ".json": _write_json,
+    ".xml": _write_xml,
 }
 
 
@@ -181,6 +298,10 @@ def is_tsv(path: str) -> bool:
     return Path(path).suffix.lower() == ".tsv"
 
 
+def is_xml(path: str) -> bool:
+    return Path(path).suffix.lower() == ".xml"
+
+
 def is_html(path: str) -> bool:
     return Path(path).suffix.lower() in HTML_SUFFIXES
 
@@ -190,15 +311,17 @@ def convert_table(
     target_ext: str,
     output_dir: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
+    should_cancel: Optional[CancelCheck] = None,
 ) -> str:
     """
-    单个表格文件在 CSV / XLSX / JSON 之间互转。
+    单个表格文件在 CSV / TSV / XLSX / JSON / 简单 XML 之间互转。
 
     Args:
         input_path: 源表格路径。
-        target_ext: 目标扩展名，``.csv`` / ``.xlsx`` / ``.json``。
+        target_ext: 目标扩展名，``.csv`` / ``.tsv`` / ``.xlsx`` / ``.json`` / ``.xml``。
         output_dir: 输出目录；为空时在同级建 ``<原名>_<目标格式>`` 文件夹。
         on_progress: 进度回调，可选。
+        should_cancel: 取消检查回调，可选。
 
     Returns:
         生成文件的绝对路径。
@@ -216,12 +339,21 @@ def convert_table(
     if target_ext == src_ext:
         raise ConvertError("源格式与目标格式相同，无需转换。")
 
-    rows = _READERS[src_ext](src)
+    check_cancel(should_cancel)
+    rows = _READERS[src_ext](src, should_cancel)
+    check_cancel(should_cancel)
 
     out_dir = Path(output_dir) if output_dir else src.parent / f"{src.stem}_{target_ext[1:]}"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = _unique_path(out_dir / f"{src.stem}{target_ext}")
-    _WRITERS[target_ext](rows, out)
+    try:
+        _WRITERS[target_ext](rows, out, should_cancel)
+    except TaskCanceledError:
+        try:
+            out.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
     if on_progress:
         on_progress(1, 1, src.name)

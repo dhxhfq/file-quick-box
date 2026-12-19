@@ -31,8 +31,10 @@
 - PDF 提取文字为 txt / Markdown / JSON（扫描版图片 PDF 会提示需 OCR）
 
 **表格 / 标记语言**
-- CSV / TSV / XLSX / JSON 四者互转（基于 openpyxl + 标准库）
+- CSV / TSV / XLSX / JSON / 简单 XML 表格互转（基于 openpyxl + 标准库）
 - Markdown → HTML 网页
+
+> XML 使用 FileQuickBox 的简单表格结构，仅在支持范围内互转，不作为任意 XML 文档转换器。
 
 > 转换能力由注册表统一调度：每种转换是一个独立可注册条目，按选中文件类型动态列出可用目标；
 > 不支持的组合（混选不同类型、缺少依赖）自动禁用并提示。
@@ -72,7 +74,7 @@
 - **图片处理**：[Pillow](https://pillow.readthedocs.io/)（常见与 TGA / PCX / PPM / QOI 格式互转、多图合并 PDF）
 - **PDF 渲染 / 导出**：[PyMuPDF](https://pymupdf.readthedocs.io/)（PDF 转图片、提取文字 / Markdown / JSON）；[pypdf](https://pypdf.readthedocs.io/)（合并 / 拆分 / 旋转）
 - **文档处理**：[python-docx](https://python-docx.readthedocs.io/)（文本 ↔ Word）、[mammoth](https://pypi.org/project/mammoth/)（Word → HTML）
-- **表格 / 标记语言**：[openpyxl](https://openpyxl.readthedocs.io/)（XLSX 读写）、[markdown](https://python-markdown.github.io/)（Markdown → HTML）
+- **表格 / 标记语言**：[openpyxl](https://openpyxl.readthedocs.io/)（XLSX 读写）、Python 标准库 `csv` / `json` / `xml.etree.ElementTree`（表格互转）、[markdown](https://python-markdown.github.io/)（Markdown → HTML）
 
 ## 📁 目录结构
 
@@ -90,7 +92,7 @@ file-quick-box/
 │   ├── archive.py           # 压缩 / 解压核心逻辑（与界面解耦，可单独测试）
 │   ├── convert.py          # 图片 / PDF / 文档转换核心逻辑（与界面解耦，可单独测试）
 │   ├── pdf_ops.py           # PDF 合并 / 拆分 / 旋转、PDF→Markdown/JSON
-│   ├── data_ops.py          # 表格 CSV/XLSX/JSON 互转、Markdown/Word→HTML
+│   ├── data_ops.py          # 表格 CSV/TSV/XLSX/JSON/XML 互转、Markdown/Word→HTML
 │   ├── file_ops.py          # 批量重命名与 SHA-256 / SHA-1 / MD5 哈希
 │   ├── errors.py            # 跨模块任务取消异常与检查辅助
 │   └── converters/          # 转换器注册表：条目声明、调度与内置注册
@@ -185,7 +187,7 @@ winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 - [x] 纯文本 ↔ HTML 网页互转（标准库）
 - [x] PDF 提取文字层为 txt / Markdown / JSON（基于 PyMuPDF）
 - [x] PDF 合并 / 拆分 / 页面旋转（基于 pypdf）
-- [x] CSV / TSV / XLSX / JSON 表格互转（基于 openpyxl）
+- [x] CSV / TSV / XLSX / JSON / 简单 XML 表格互转（基于 openpyxl 与标准库）
 - [x] Markdown → HTML、Word → HTML（基于 markdown、mammoth）
 - [x] 解压 tar / tar.gz / tar.bz2 / tar.xz 归档（标准库 tarfile）
 - [x] 转换器注册表架构：新增格式只需注册一个条目，不改界面
