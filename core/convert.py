@@ -36,16 +36,20 @@ ProgressCallback = Callable[[int, int, str], None]
 # 可作为输入的图片扩展名（小写，含点）
 SUPPORTED_IMAGE_INPUT = {
     ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff",
-    ".avif", ".ico",
+    ".avif", ".ico", ".tga", ".pcx", ".ppm", ".qoi",
 }
 
 # 图片可输出的目标格式（Pillow 格式名）
-IMAGE_OUTPUT_FORMATS = {"JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF", "ICO", "AVIF"}
+IMAGE_OUTPUT_FORMATS = {
+    "JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF", "ICO", "AVIF",
+    "TGA", "PCX", "PPM", "QOI",
+}
 
 # Pillow 格式名 -> 输出扩展名
 _FORMAT_TO_EXT = {
     "JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "BMP": ".bmp",
     "TIFF": ".tiff", "GIF": ".gif", "ICO": ".ico", "AVIF": ".avif",
+    "TGA": ".tga", "PCX": ".pcx", "PPM": ".ppm", "QOI": ".qoi",
 }
 
 # 扩展名 -> Pillow 格式名（用于校验输入能否被 Pillow 解码）
@@ -60,6 +64,10 @@ _EXT_TO_FORMAT = {
     ".tiff": "TIFF",
     ".avif": "AVIF",
     ".ico": "ICO",
+    ".tga": "TGA",
+    ".pcx": "PCX",
+    ".ppm": "PPM",
+    ".qoi": "QOI",
 }
 
 # 可作为输入的纯文本 / Markdown 扩展名（小写，含点）
@@ -222,12 +230,17 @@ def convert_images(
         for index, img_path in enumerate(images, start=1):
             check_cancel(should_cancel)
             im = _open_image_rgb(img_path)
-            # JPEG 不支持透明通道，统一合成白底
-            if fmt == "JPEG" and im.mode in ("RGBA", "LA", "P"):
+            # JPEG / PCX / PPM 不支持透明通道，统一合成白底。
+            if fmt in {"JPEG", "PCX", "PPM"} and im.mode in ("RGBA", "LA", "P"):
                 im = im.convert("RGBA")
                 background = Image.new("RGB", im.size, (255, 255, 255))
                 background.paste(im, mask=im.split()[-1])
                 im = background
+            elif fmt == "PPM" and im.mode not in ("RGB", "L"):
+                im = im.convert("RGB")
+            elif fmt == "QOI" and im.mode not in ("RGB", "RGBA"):
+                keep_alpha = "A" in im.getbands() or "transparency" in im.info
+                im = im.convert("RGBA" if keep_alpha else "RGB")
             elif fmt != "JPEG" and im.mode not in ("RGB", "RGBA", "L", "P"):
                 im = im.convert("RGB")
 

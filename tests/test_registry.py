@@ -75,6 +75,7 @@ class TestBuiltinRegistry(unittest.TestCase):
         keys = [c.key for c in REGISTRY.all()]
         self.assertEqual(len(keys), len(set(keys)))
         for expected in ("img:PNG", "img:PDF", "img:AVIF", "img:ICO",
+                          "img:TGA", "img:PCX", "img:PPM", "img:QOI",
                           "pdf:PNG", "pdf:TXT", "pdf:MERGE", "pdf:MD", "pdf:SVG",
                           "txt:DOCX", "txt:HTML", "html:TXT", "md:HTML",
                           "csv:xlsx", "csv:tsv", "tsv:json", "xlsx:tsv", "json:tsv",
@@ -85,6 +86,16 @@ class TestBuiltinRegistry(unittest.TestCase):
         convs, status = REGISTRY.options_for([str(self.img)])
         self.assertEqual(status, "ok")
         self.assertTrue(any(c.category == "image" for c in convs))
+
+    def test_new_image_extension_has_registered_targets(self) -> None:
+        tga = self.tmp / "input.tga"
+        _make_image(tga)
+
+        convs, status = REGISTRY.options_for([str(tga)])
+
+        self.assertEqual(status, "ok")
+        keys = {converter.key for converter in convs}
+        self.assertTrue({"img:TGA", "img:PCX", "img:PPM", "img:QOI"}.issubset(keys))
 
     def test_pdf_options(self) -> None:
         convs, status = REGISTRY.options_for([str(self.pdf)])

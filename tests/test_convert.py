@@ -42,10 +42,12 @@ class TestConvert(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_convert_images_to_each_format(self) -> None:
-        """PNG 可转出 JPEG / WebP / BMP / TIFF / GIF / ICO / AVIF，产物能被 Pillow 重新打开。"""
+        """PNG 可转成已支持的图片格式，产物能被 Pillow 重新打开。"""
         for fmt, ext in [
             ("JPEG", ".jpg"), ("WEBP", ".webp"), ("BMP", ".bmp"),
-            ("TIFF", ".tiff"), ("GIF", ".gif"), ("ICO", ".ico"), ("AVIF", ".avif"),
+            ("TIFF", ".tiff"), ("GIF", ".gif"), ("ICO", ".ico"),
+            ("AVIF", ".avif"), ("TGA", ".tga"), ("PCX", ".pcx"),
+            ("PPM", ".ppm"), ("QOI", ".qoi"),
         ]:
             outputs = convert.convert_images(self.images, fmt)
             self.assertEqual(len(outputs), 2)
@@ -54,6 +56,55 @@ class TestConvert(unittest.TestCase):
                 self.assertTrue(out.lower().endswith(ext))
                 with Image.open(out) as im:
                     im.verify()
+
+    def test_new_image_formats_can_be_used_as_inputs(self) -> None:
+        """新增格式既可输出，也能重新读取并继续转换。"""
+        for fmt, ext in [
+            ("TGA", ".tga"), ("PCX", ".pcx"), ("PPM", ".ppm"), ("QOI", ".qoi"),
+        ]:
+            source = convert.convert_images([str(self.img1)], fmt)[0]
+            self.assertTrue(source.lower().endswith(ext))
+            output = convert.convert_images([source], "PNG")[0]
+            with Image.open(output) as im:
+                im.verify()
+
+    def test_new_formats_normalize_palette_and_alpha_modes(self) -> None:
+        """不支持透明度的 PCX / PPM 应铺白底，QOI 应保留透明通道。"""
+        rgba = self.tmp / "transparent.png"
+        rgba_image = Image.new("RGBA", (2, 1), (20, 40, 60, 255))
+        rgba_image.putpixel((0, 0), (1, 2, 3, 0))
+        rgba_image.save(rgba)
+
+        palette = self.tmp / "palette.png"
+        palette_image = Image.new("P", (2, 1))
+        palette_image.putpalette([255, 0, 0, 0, 255, 0] + [0] * 762)
+        palette_image.putdata([0, 1])
+        palette_image.save(palette)
+
+        transparent_palette = self.tmp / "transparent_palette.png"
+        palette_image.info["transparency"] = 0
+        palette_image.save(transparent_palette)
+
+        for fmt in ("PCX", "PPM"):
+            output = convert.convert_images([str(rgba)], fmt)[0]
+            with Image.open(output) as im:
+                self.assertEqual(im.mode, "RGB")
+                self.assertEqual(im.getpixel((0, 0)), (255, 255, 255))
+
+        qoi_rgba = convert.convert_images([str(rgba)], "QOI")[0]
+        with Image.open(qoi_rgba) as im:
+            self.assertEqual(im.mode, "RGBA")
+            self.assertEqual(im.getpixel((0, 0))[3], 0)
+
+        qoi_output = convert.convert_images([str(palette)], "QOI")[0]
+        with Image.open(qoi_output) as im:
+            self.assertEqual(im.mode, "RGB")
+            self.assertEqual(im.getpixel((0, 0)), (255, 0, 0))
+
+        transparent_qoi = convert.convert_images([str(transparent_palette)], "QOI")[0]
+        with Image.open(transparent_qoi) as im:
+            self.assertEqual(im.mode, "RGBA")
+            self.assertEqual(im.getpixel((0, 0))[3], 0)
 
     def test_images_to_pdf_two_pages(self) -> None:
         """两张图片合并后应得到一个两页 PDF。"""

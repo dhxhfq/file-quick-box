@@ -252,6 +252,22 @@ def register_builtins() -> None:
         match=convert.is_image, run=_run_images_to("AVIF"),
     ))
     REGISTRY.register(Converter(
+        key="img:TGA", label="转成 TGA 图片", category="image",
+        match=convert.is_image, run=_run_images_to("TGA"),
+    ))
+    REGISTRY.register(Converter(
+        key="img:PCX", label="转成 PCX 图片", category="image",
+        match=convert.is_image, run=_run_images_to("PCX"),
+    ))
+    REGISTRY.register(Converter(
+        key="img:PPM", label="转成 PPM 图片", category="image",
+        match=convert.is_image, run=_run_images_to("PPM"),
+    ))
+    REGISTRY.register(Converter(
+        key="img:QOI", label="转成 QOI 图片", category="image",
+        match=convert.is_image, run=_run_images_to("QOI"),
+    ))
+    REGISTRY.register(Converter(
         key="img:PDF", label="合并为 PDF", category="image",
         match=convert.is_image, run=_run_images_to_pdf,
     ))

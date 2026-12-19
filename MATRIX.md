@@ -4,19 +4,19 @@
 > 明确不可行 / 不做的边界，以及文件完好性、软件许可方面的约束。
 > 后续新增转换选项时，须先对照本文档确认落在安全边界内，再在注册表注册条目。
 
-## 一、当前已支持（注册表 40 个条目）
+## 一、当前已支持（注册表 44 个条目）
 
 格式转换与归档处理均为**纯本地离线**：读取源文件，产物写入独立输出目录，不写回、
 不修改、不删除源文件。批量重命名仅在用户明确发起时修改文件名，不修改文件内容；
 文件哈希为只读计算。
 
 ### 1. 图片
-- **输入**：`.jpg .jpeg .png .webp .bmp .gif .tif .tiff .avif .ico`
-- **可输出**：`.jpg` · `.png` · `.webp` · `.bmp` · `.tiff` · `.gif` · `.ico` · `.avif`
+- **输入**：`.jpg .jpeg .png .webp .bmp .gif .tif .tiff .avif .ico .tga .pcx .ppm .qoi`
+- **可输出**：`.jpg` · `.png` · `.webp` · `.bmp` · `.tiff` · `.gif` · `.ico` · `.avif` · `.tga` · `.pcx` · `.ppm` · `.qoi`
 - **其他**：多张图片按顺序合并为一个 PDF
 - **底层库**：Pillow
-- **质量说明**：PNG / TIFF / BMP / ICO 为无损；JPG / WebP / AVIF / GIF 为有损压缩，
-  多次在有损格式间互转会逐次降质，**原图请保留备份**。
+- **质量说明**：PNG / TIFF / BMP / ICO / TGA / PPM / QOI 为无损；PCX / PPM 不保留透明通道，透明图会合成白底；
+  JPG / WebP / AVIF / GIF 为有损压缩，多次在有损格式间互转会逐次降质，**原图请保留备份**。
 
 ### 2. PDF
 - **输入**：`.pdf`（可被 PyMuPDF 正常打开）

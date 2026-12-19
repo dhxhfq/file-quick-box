@@ -19,7 +19,7 @@
 ### 本地格式转换（纯离线、无外部二进制）
 
 **图片 / PDF**
-- 图片格式互转：JPG / PNG / WebP / BMP / TIFF / GIF / ICO / AVIF 批量互换（基于 Pillow）
+- 图片格式互转：JPG / PNG / WebP / BMP / TIFF / GIF / ICO / AVIF / TGA / PCX / PPM / QOI 批量互换（基于 Pillow）
 - 多张图片按顺序合并为一个 PDF
 - PDF 逐页渲染为 PNG / JPG 图片（基于 PyMuPDF）
 - PDF 逐页导出为 SVG 矢量图（基于 PyMuPDF）
@@ -69,7 +69,7 @@
 - **界面框架**：[Flet](https://flet.dev/) 0.28（命令式 API，跨平台桌面客户端）
 - **压缩 / 解压**：Python 标准库 `zipfile`，无第三方二进制依赖
 - **文件维护**：Python 标准库 `pathlib` / `hashlib`，支持安全批量重命名与文件哈希
-- **图片处理**：[Pillow](https://pillow.readthedocs.io/)（格式互转、多图合并 PDF）
+- **图片处理**：[Pillow](https://pillow.readthedocs.io/)（常见与 TGA / PCX / PPM / QOI 格式互转、多图合并 PDF）
 - **PDF 渲染 / 导出**：[PyMuPDF](https://pymupdf.readthedocs.io/)（PDF 转图片、提取文字 / Markdown / JSON）；[pypdf](https://pypdf.readthedocs.io/)（合并 / 拆分 / 旋转）
 - **文档处理**：[python-docx](https://python-docx.readthedocs.io/)（文本 ↔ Word）、[mammoth](https://pypi.org/project/mammoth/)（Word → HTML）
 - **表格 / 标记语言**：[openpyxl](https://openpyxl.readthedocs.io/)（XLSX 读写）、[markdown](https://python-markdown.github.io/)（Markdown → HTML）
@@ -178,7 +178,7 @@ winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 
 **第一档（纯离线、已落地）**
 
-- [x] 图片格式互转（JPG / PNG / WebP / BMP / TIFF / GIF / ICO / AVIF，基于 Pillow）
+- [x] 图片格式互转（JPG / PNG / WebP / BMP / TIFF / GIF / ICO / AVIF / TGA / PCX / PPM / QOI，基于 Pillow）
 - [x] 多张图片合并为 PDF
 - [x] PDF 逐页渲染为 PNG / JPG、导出 SVG 矢量图（基于 PyMuPDF）
 - [x] 文本 / Markdown ↔ Word（基于 python-docx，段落级还原）
