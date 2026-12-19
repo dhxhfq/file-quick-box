@@ -78,7 +78,13 @@
 
 ```
 file-quick-box/
-├── main.py                  # 程序入口：窗口、控件、事件与异步任务编排
+├── main.py                  # 程序入口：启动 Flet 应用
+├── ui/                      # Flet 界面层，与 core 业务逻辑解耦
+│   ├── app.py                # 页面组装、控件事件与界面状态协调
+│   ├── about.py              # 关于窗口、版权与第三方许可说明
+│   ├── file_list.py          # 文件列表呈现与选择交互
+│   ├── state.py              # 界面状态数据结构与选择状态逻辑
+│   └── tasks.py              # 后台界面任务到 core API 的编排
 ├── core/
 │   ├── __init__.py
 │   ├── archive.py           # 压缩 / 解压核心逻辑（与界面解耦，可单独测试）
@@ -98,7 +104,9 @@ file-quick-box/
 │   ├── test_pdf_ops.py       # PDF 合并 / 拆分 / 旋转 / 导出测试
 │   ├── test_data_ops.py      # 表格 / Markdown / HTML 互转测试
 │   ├── test_file_ops.py      # 批量重命名 / 冲突与回滚 / 文件哈希测试
-│   └── test_registry.py      # 注册表归类、过滤与调度测试
+│   ├── test_registry.py      # 注册表归类、过滤与调度测试
+│   ├── test_ui_state.py      # 界面状态与选择逻辑测试
+│   └── test_ui_tasks.py      # 后台任务编排测试
 ├── assets/                  # 图标、截图等静态资源
 ├── installer/               # Inno Setup 安装脚本与简中语言文件
 ├── requirements.txt         # Python 运行依赖清单
@@ -199,6 +207,12 @@ winget install --id JRSoftware.InnoSetup -e --scope machine --silent
 - [x] 批量重命名、文件哈希计算（标准库，防覆盖与失败回滚）
 - [ ] 音视频转码（需内置或检测 FFmpeg）
 - [ ] 最小化到系统托盘
+
+**工程结构优化**
+
+- [x] 将启动入口、界面状态、文件列表、许可弹窗和后台任务编排拆分到 `ui/`；核心文件处理仍由 `core/` 独立提供。
+- [ ] 当内置转换器条目继续增长时，再按图片 / PDF / 文档 / 表格拆分注册定义，并保持注册表接口不变。
+- [ ] 增加 Windows 桌面人工冒烟检查记录，覆盖文件选择、输出目录、取消任务、关于 / 协议弹窗与安装包启动。
 
 > **格式转换边界**：同一信息类型内可重编码互转（如图像格式、音频格式）；跨信息类型需要专门引擎或 AI 模型（OCR、ASR）；
 > 不存在物理对应关系的转换（如音乐旋律 → 文字、图片 → 音频）通用工具无法实现。软件只对选中文件类型展示合法可用的目标格式。
