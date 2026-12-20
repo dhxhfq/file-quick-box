@@ -64,3 +64,19 @@ class Converter:
     run: ConverterRunner
     available: Callable[[], bool] = field(default=lambda: True)
     single: bool = False
+    input_extensions: tuple[str, ...] = ()
+    output_extensions: tuple[str, ...] = ()
+    supports_batch: bool = True
+    dependency: str = "Python 标准库"
+    quality_note: str = ""
+
+    def __post_init__(self) -> None:
+        if self.single:
+            self.supports_batch = False
+
+    @property
+    def display_label(self) -> str:
+        """供界面显示的标签；有质量提示时统一追加，避免界面硬编码。"""
+        if self.quality_note:
+            return f"{self.label}（{self.quality_note}）"
+        return self.label

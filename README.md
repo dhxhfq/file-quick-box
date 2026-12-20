@@ -37,7 +37,7 @@
 > XML 使用 FileQuickBox 的简单表格结构，仅在支持范围内互转，不作为任意 XML 文档转换器。
 
 > 转换能力由注册表统一调度：每种转换是一个独立可注册条目，按选中文件类型动态列出可用目标；
-> 不支持的组合（混选不同类型、缺少依赖）自动禁用并提示。
+> 不支持的组合（混选不同类型、缺少依赖）自动禁用并提示。每个条目同时声明输入 / 输出扩展名、批处理能力和依赖信息，界面不再重复推断。
 
 ### v1.0 压缩 / 解压
 
@@ -85,6 +85,7 @@ file-quick-box/
 │   ├── app.py                # 页面组装、控件事件与界面状态协调
 │   ├── about.py              # 关于窗口、版权与第三方许可说明
 │   ├── file_list.py          # 文件列表呈现与选择交互
+│   ├── platform.py           # Windows 文件定位等平台辅助
 │   ├── state.py              # 界面状态数据结构与选择状态逻辑
 │   └── tasks.py              # 后台界面任务到 core API 的编排
 ├── core/
@@ -111,6 +112,8 @@ file-quick-box/
 │   └── test_ui_tasks.py      # 后台任务编排测试
 ├── assets/                  # 图标、截图等静态资源
 ├── installer/               # Inno Setup 安装脚本与简中语言文件
+├── tools/                   # 发布前静态检查脚本（不联网、不构建）
+│   └── check_release.py      # 依赖、许可证和离线边界检查
 ├── requirements.txt         # Python 运行依赖清单
 ├── requirements-build.txt   # 打包工具依赖（PyInstaller）
 ├── .gitignore
@@ -139,6 +142,14 @@ python main.py
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+发布前可先运行静态检查：
+
+```powershell
+python tools\check_release.py
+```
+
+该检查只核对必要文件、锁定依赖、AGPL-3.0 说明和核心代码离线边界，不替代桌面人工验证或安装器测试。
 
 ## 📦 打包成 Windows 安装程序
 

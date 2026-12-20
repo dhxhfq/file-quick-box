@@ -441,3 +441,35 @@ def register_builtins() -> None:
         key="docx:HTML", label="Word 转成 HTML 网页", category="docx",
         match=convert.is_docx, run=_run_docx_to_html, single=True,
     ))
+    _populate_metadata()
+
+
+def _populate_metadata() -> None:
+    """为内置条目补齐统一元数据，避免界面自行推断格式和依赖。"""
+    for converter in REGISTRY.all():
+        converter.dependency = {
+            "image": "Pillow",
+            "pdf": "PyMuPDF / pypdf",
+            "data": "openpyxl / Python 标准库",
+            "docx": "python-docx / mammoth",
+            "markup": "python-docx / markdown",
+            "text": "python-docx / Python 标准库",
+            "html": "Python 标准库",
+        }.get(converter.category, converter.dependency)
+        if converter.category == "image":
+            converter.input_extensions = tuple(sorted(convert.SUPPORTED_IMAGE_INPUT))
+            if converter.key.startswith("img:") and converter.key != "img:PDF":
+                fmt = converter.key.split(":", 1)[1]
+                converter.output_extensions = (
+                    convert._FORMAT_TO_EXT.get(fmt, ""),
+                )
+            elif converter.key == "img:PDF":
+                converter.output_extensions = (".pdf",)
+        elif converter.category == "data":
+            converter.input_extensions = tuple(sorted(data_ops.TABLE_INPUT_EXTS))
+            target = converter.key.split(":", 1)[1]
+            converter.output_extensions = (f".{target}",)
+        elif converter.category == "pdf":
+            converter.input_extensions = (".pdf",)
+        elif converter.category == "docx":
+            converter.input_extensions = (".docx",)

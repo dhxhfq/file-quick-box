@@ -13,7 +13,9 @@ from __future__ import annotations
 import csv
 import html as html_lib
 import json
+import os
 import re
+import tempfile
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
@@ -25,6 +27,9 @@ from .errors import CancelCheck, TaskCanceledError, check_cancel
 # 表格可识别 / 可写出的扩展名
 TABLE_INPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json", ".xml"}
 TABLE_OUTPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json", ".xml"}
+MAX_TABLE_BYTES = 256 * 1024 * 1024
+MAX_TABLE_ROWS = 1_000_000
+MAX_XML_DEPTH = 3
 
 # HTML 文档扩展名
 HTML_SUFFIXES = {".html", ".htm"}
@@ -36,11 +41,13 @@ HTML_SUFFIXES = {".html", ".htm"}
 
 
 def _read_csv(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
+    _ensure_table_size(path)
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = []
             for row in csv.DictReader(f):
                 check_cancel(should_cancel)
+                _check_row_limit(len(rows) + 1, path)
                 rows.append(dict(row))
             return rows
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
@@ -48,11 +55,13 @@ def _read_csv(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[d
 
 
 def _read_tsv(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
+    _ensure_table_size(path)
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = []
             for row in csv.DictReader(f, delimiter="\t"):
                 check_cancel(should_cancel)
+                _check_row_limit(len(rows) + 1, path)
                 rows.append(dict(row))
             return rows
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
@@ -60,6 +69,7 @@ def _read_tsv(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[d
 
 
 def _read_xlsx(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
+    _ensure_table_size(path)
     try:
         from openpyxl import load_workbook
     except ModuleNotFoundError as exc:
@@ -71,6 +81,7 @@ def _read_xlsx(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[
         rows = []
         for row in ws.iter_rows(values_only=True):
             check_cancel(should_cancel)
+            _check_row_limit(len(rows) + 1, path)
             rows.append(row)
     except TaskCanceledError:
         raise
@@ -90,6 +101,7 @@ def _read_xlsx(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[
 
 
 def _read_json(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
+    _ensure_table_size(path)
     try:
         check_cancel(should_cancel)
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -98,6 +110,7 @@ def _read_json(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[
     check_cancel(should_cancel)
     if not isinstance(data, list):
         raise ConvertError("JSON 需为对象数组（如 [{\"列\": \"值\"}]）才能转为表格。")
+    _check_row_limit(len(data), path)
     return [dict(row) for row in data]
 
 
@@ -107,6 +120,7 @@ _XML_DECLARATION_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 def _read_xml(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[dict]:
     """读取 FileQuickBox 简单 XML 表格，不解析 DTD、实体或任意 XML 文档。"""
     check_cancel(should_cancel)
+    _ensure_table_size(path)
     try:
         content = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
@@ -127,6 +141,7 @@ def _read_xml(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[d
     rows: list[dict] = []
     for row_element in root:
         check_cancel(should_cancel)
+        _check_row_limit(len(rows) + 1, path)
         if (row_element.tag != "row" or row_element.attrib
                 or (row_element.text and row_element.text.strip())):
             raise ConvertError(f"XML 格式不支持：{path.name}（table 下仅允许 row）")
@@ -145,6 +160,25 @@ def _read_xml(path: Path, should_cancel: Optional[CancelCheck] = None) -> list[d
             row[name] = cell.text or ""
         rows.append(row)
     return rows
+
+
+def _ensure_table_size(path: Path) -> None:
+    """拒绝明显超出桌面工具承受范围的表格，避免一次性读入造成内存耗尽。"""
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise ConvertError(f"表格无法读取：{path.name}") from exc
+    if size > MAX_TABLE_BYTES:
+        raise ConvertError(
+            f"表格过大：{path.name}（上限 {MAX_TABLE_BYTES // (1024 * 1024)} MB）"
+        )
+
+
+def _check_row_limit(row_count: int, path: Path) -> None:
+    if row_count > MAX_TABLE_ROWS:
+        raise ConvertError(
+            f"表格行数过多：{path.name}（上限 {MAX_TABLE_ROWS:,} 行）"
+        )
 
 
 _READERS: dict[str, Callable[[Path, Optional[CancelCheck]], list[dict]]] = {
@@ -195,7 +229,7 @@ def _write_csv(rows: list[dict], out: Path,
                 check_cancel(should_cancel)
                 writer.writerow(row)
     except OSError as exc:
-        raise ConvertError(f"CSV 写入失败：{exc}") from exc
+        raise ConvertError(f"CSV 写入失败：{out.name}") from exc
 
 
 def _write_tsv(rows: list[dict], out: Path,
@@ -210,7 +244,7 @@ def _write_tsv(rows: list[dict], out: Path,
                 check_cancel(should_cancel)
                 writer.writerow(row)
     except OSError as exc:
-        raise ConvertError(f"TSV 写入失败：{exc}") from exc
+        raise ConvertError(f"TSV 写入失败：{out.name}") from exc
 
 
 def _write_xlsx(rows: list[dict], out: Path,
@@ -231,7 +265,7 @@ def _write_xlsx(rows: list[dict], out: Path,
     try:
         wb.save(out)
     except OSError as exc:
-        raise ConvertError(f"Excel 写入失败：{exc}") from exc
+        raise ConvertError(f"Excel 写入失败：{out.name}") from exc
 
 
 def _write_json(rows: list[dict], out: Path,
@@ -244,7 +278,7 @@ def _write_json(rows: list[dict], out: Path,
         )
         check_cancel(should_cancel)
     except OSError as exc:
-        raise ConvertError(f"JSON 写入失败：{exc}") from exc
+        raise ConvertError(f"JSON 写入失败：{out.name}") from exc
 
 
 def _write_xml(rows: list[dict], out: Path,
@@ -346,11 +380,24 @@ def convert_table(
     out_dir = Path(output_dir) if output_dir else src.parent / f"{src.stem}_{target_ext[1:]}"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = _unique_path(out_dir / f"{src.stem}{target_ext}")
+    temp_fd, temp_name = tempfile.mkstemp(
+        prefix=f".{out.stem}.", suffix=out.suffix + ".tmp", dir=out_dir
+    )
+    os.close(temp_fd)
+    temp_out = Path(temp_name)
     try:
-        _WRITERS[target_ext](rows, out, should_cancel)
+        _WRITERS[target_ext](rows, temp_out, should_cancel)
+        check_cancel(should_cancel)
+        os.replace(temp_out, out)
     except TaskCanceledError:
         try:
-            out.unlink(missing_ok=True)
+            temp_out.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    except Exception:
+        try:
+            temp_out.unlink(missing_ok=True)
         except OSError:
             pass
         raise

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import flet as ft
 
-from ui.app import main, open_location, reveal_path
+from ui.app import main
+from ui.platform import open_location, reveal_path
 
 
 if __name__ == "__main__":
