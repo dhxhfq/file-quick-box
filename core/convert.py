@@ -257,7 +257,7 @@ def convert_images(
             outputs.append(str(out_path.resolve()))
             if on_progress:
                 on_progress(index, total, img_path.name)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise ConvertError(f"图片写入失败：{exc}") from exc
 
     return outputs

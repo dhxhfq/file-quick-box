@@ -29,7 +29,6 @@ TABLE_INPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json", ".xml"}
 TABLE_OUTPUT_EXTS = {".csv", ".tsv", ".xlsx", ".json", ".xml"}
 MAX_TABLE_BYTES = 256 * 1024 * 1024
 MAX_TABLE_ROWS = 1_000_000
-MAX_XML_DEPTH = 3
 
 # HTML 文档扩展名
 HTML_SUFFIXES = {".html", ".htm"}
